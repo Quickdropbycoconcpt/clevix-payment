@@ -59,7 +59,10 @@ export class BillPaymentProcessor extends WorkerHost {
 
       await this.billPaymentRepo.update(
         { billPaymentId: bill.billPaymentId },
-        { providerStatus: submission.providerStatus },
+        {
+          providerStatus: submission.providerStatus,
+          submissionResponse: submission.providerResponse,
+        },
       );
 
       if (!submission.accepted) {

@@ -52,10 +52,16 @@ export type BillPaymentInput = {
   phoneNumber?: string | null;
 };
 
+export type ProviderResponse = Record<string, unknown>;
+
+export type BillPaymentRequirements = {
+  requiresPhoneNumber: boolean;
+};
+
 export type BillPaymentSubmission = {
   accepted: boolean;
   providerStatus: string | null;
-  providerResponse: unknown;
+  providerResponse: ProviderResponse | null;
 };
 
 export type BillPaymentStatusQuery = {
@@ -69,6 +75,7 @@ export type BillPaymentStatus = {
   token: string | null;
   amount: string | null;
   reference: string;
+  providerResponse?: ProviderResponse | null;
 };
 
 export const BILL_NOT_FOUND_BEFORE_SUBMISSION_MESSAGE =

@@ -5,6 +5,7 @@ import {
   BillCustomerValidationInput,
   BillCustomerValidationResult,
   BillPaymentInput,
+  BillPaymentRequirements,
   BillPaymentStatus,
   BillPaymentStatusQuery,
   BillPaymentStatusResult,
@@ -13,6 +14,7 @@ import {
   ProviderBiller,
   ProviderBillerRef,
   ProviderBillItem,
+  ProviderResponse,
 } from 'src/modules/Api/bills-payment/types/bills-provider';
 import { serviceConfigurationError } from 'src/shared/utils';
 import { VfdClient } from '../vfd.client';
@@ -28,6 +30,7 @@ export class VfdBillsProvider implements BillsAdapter {
   private readonly FAILED_CODE = '99';
   private readonly PENDING_CODE = '09';
   private readonly NOT_FOUND_CODE = '108';
+  private readonly PHONE_NUMBER_REQUIRED_BILLERS = new Set(['IKEDC']);
 
   constructor(private readonly vfdClient: VfdClient) {}
 
@@ -78,6 +81,12 @@ export class VfdBillsProvider implements BillsAdapter {
     };
   }
 
+  paymentRequirements(biller: ProviderBillerRef): BillPaymentRequirements {
+    return {
+      requiresPhoneNumber: this.PHONE_NUMBER_REQUIRED_BILLERS.has(biller.code),
+    };
+  }
+
   async submitPayment(input: BillPaymentInput): Promise<BillPaymentSubmission> {
     const { divisionId, productId } = this.billerAttributes(input.biller);
     const body = await this.vfdClient.payBill(input.environment, {
@@ -94,7 +103,7 @@ export class VfdBillsProvider implements BillsAdapter {
     return {
       accepted: this.ACCEPTED_PAYMENT_CODES.includes(body.status),
       providerStatus: body.status ?? null,
-      providerResponse: body,
+      providerResponse: this.toProviderResponse(body),
     };
   }
 
@@ -113,6 +122,7 @@ export class VfdBillsProvider implements BillsAdapter {
         return this.statusResult(input.reference, {
           status: BillPaymentStatusResult.NOT_FOUND,
           providerStatus: this.NOT_FOUND_CODE,
+          providerResponse: this.toProviderResponse(body),
         });
       }
 
@@ -120,7 +130,9 @@ export class VfdBillsProvider implements BillsAdapter {
         this.logger.error(
           `VFD bill status query unexpected response reference=${reference} response=${JSON.stringify(body)}`,
         );
-        return this.statusResult(input.reference);
+        return this.statusResult(input.reference, {
+          providerResponse: this.toProviderResponse(body),
+        });
       }
 
       const providerStatus = body.data?.transactionStatus?.trim() ?? '';
@@ -131,6 +143,7 @@ export class VfdBillsProvider implements BillsAdapter {
         token: body.data?.token?.trim() || null,
         amount: this.nairaToKobo(body.data?.amount),
         reference: input.reference,
+        providerResponse: this.toProviderResponse(body),
       };
     } catch (error) {
       this.logger.error(
@@ -174,6 +187,10 @@ export class VfdBillsProvider implements BillsAdapter {
       reference,
       ...overrides,
     };
+  }
+
+  private toProviderResponse(body: unknown): ProviderResponse | null {
+    return body && typeof body === 'object' ? (body as ProviderResponse) : null;
   }
 
   private billerAttributes(biller: ProviderBillerRef) {

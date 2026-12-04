@@ -86,7 +86,10 @@ export class BillPayments extends BaseEntity {
   token: string | null;
 
   @Column({ type: 'jsonb', nullable: true })
-  tokenDetails: Record<string, string> | null;
+  submissionResponse: Record<string, unknown> | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  statusResponse: Record<string, unknown> | null;
 
   @Column({ type: 'varchar', nullable: true })
   providerStatus: string | null;

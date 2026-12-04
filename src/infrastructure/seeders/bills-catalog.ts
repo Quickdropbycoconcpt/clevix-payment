@@ -1,4 +1,4 @@
-import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import AppDataSource from '../database/typeorm.data-source';
 import { Billers } from '../../modules/Api/bills-payment/entity/billers.entity';
 import { ProviderBillers } from '../../modules/Api/bills-payment/entity/provider-billers.entity';
@@ -310,9 +310,11 @@ export const billsMerchantPricing: Record<string, MerchantPrice> = {
   ...prepaidAndPostpaid('yedc', merchantDiscount(0.005, 800)),
 };
 
-type SeedCounts = {
-  billers: number;
-  linked: number;
+export type BillsCatalogResult = {
+  billersCreated: number;
+  billersExisting: number;
+  linksCreated: number;
+  linksExisting: number;
   skipped: string[];
   providerCostsCreated: number;
   providerCostsExisting: number;
@@ -320,33 +322,43 @@ type SeedCounts = {
   merchantExisting: number;
 };
 
-async function upsertBillers(
+type SeedCounts = BillsCatalogResult;
+
+async function insertMissingBillers(
   manager: EntityManager,
+  counts: SeedCounts,
 ): Promise<Map<string, Billers>> {
   const repo = manager.getRepository(Billers);
   const existing = await repo.find({ withDeleted: true });
-  const byCode = new Map(existing.map((biller) => [biller.code, biller]));
+  const existingCodes = new Set(existing.map((biller) => biller.code));
+  const missing = billsCatalog
+    .filter((entry) => !existingCodes.has(entry.code))
+    .map((entry) =>
+      repo.create({
+        code: entry.code,
+        name: entry.name,
+        category: entry.category,
+        hasPlans: entry.hasPlans ?? false,
+        requiresValidation: entry.requiresValidation ?? false,
+        requiresPhoneNumber: entry.requiresPhoneNumber ?? false,
+        minAmount: entry.minAmount ?? null,
+        maxAmount: entry.maxAmount ?? null,
+        isActive: entry.isActive ?? true,
+      }),
+    );
+  const created = missing.length > 0 ? await repo.save(missing) : [];
 
-  const rows = billsCatalog.map((entry) => {
-    const row = byCode.get(entry.code) ?? repo.create({ code: entry.code });
+  counts.billersCreated = created.length;
+  counts.billersExisting = billsCatalog.length - created.length;
 
-    row.name = entry.name;
-    row.category = entry.category;
-    row.hasPlans = entry.hasPlans ?? false;
-    row.requiresValidation = entry.requiresValidation ?? false;
-    row.requiresPhoneNumber = entry.requiresPhoneNumber ?? false;
-    row.minAmount = entry.minAmount ?? null;
-    row.maxAmount = entry.maxAmount ?? null;
-    row.isActive = entry.isActive ?? true;
-    row.deletedAt = null;
-
-    return row;
-  });
-
-  const saved = await repo.save(rows);
-
-  return new Map(saved.map((biller) => [biller.code, biller]));
+  return new Map(
+    [...existing, ...created]
+      .filter((biller) => !biller.deletedAt)
+      .map((biller) => [biller.code, biller]),
+  );
 }
+
+type LinkOutcome = 'created' | 'existing' | 'not-synced' | 'taken';
 
 async function linkBiller(
   manager: EntityManager,
@@ -354,8 +366,17 @@ async function linkBiller(
   provider: string,
   environment: string,
   link: ProviderLink,
-): Promise<boolean> {
+): Promise<LinkOutcome> {
   const repo = manager.getRepository(ProviderBillers);
+  const linked = await repo.findOne({
+    where: { provider, environment, billerId: biller.billerId },
+    withDeleted: true,
+  });
+
+  if (linked) {
+    return 'existing';
+  }
+
   const base = await repo.findOne({
     where: {
       provider,
@@ -366,53 +387,52 @@ async function linkBiller(
   });
 
   if (!base) {
-    return false;
+    return 'not-synced';
   }
 
-  let target = base;
+  if (!link.itemCode) {
+    if (base.billerId) {
+      return 'taken';
+    }
 
-  if (link.itemCode) {
-    target =
-      (await repo.findOne({
-        where: {
+    base.billerId = biller.billerId;
+    await repo.save(base);
+
+    return 'created';
+  }
+
+  const item = await repo.findOne({
+    where: {
+      provider,
+      environment,
+      providerCode: link.providerCode,
+      providerItemCode: link.itemCode,
+    },
+    withDeleted: true,
+  });
+
+  if (item?.billerId) {
+    return 'taken';
+  }
+
+  await repo.save(
+    item
+      ? Object.assign(item, { billerId: biller.billerId })
+      : repo.create({
+          billerId: biller.billerId,
           provider,
           environment,
           providerCode: link.providerCode,
           providerItemCode: link.itemCode,
-        },
-        withDeleted: true,
-      })) ??
-      repo.create({
-        provider,
-        environment,
-        providerCode: link.providerCode,
-        providerItemCode: link.itemCode,
-      });
-
-    target.name = `${base.name} ${link.itemCode}`;
-    target.providerCategory = base.providerCategory;
-    target.attributes = base.attributes;
-    target.convenienceFee = base.convenienceFee;
-    target.isActive = base.isActive;
-    target.deletedAt = null;
-  }
-
-  await repo.update(
-    {
-      provider,
-      environment,
-      billerId: biller.billerId,
-      ...(target.providerBillerId
-        ? { providerBillerId: Not(target.providerBillerId) }
-        : {}),
-    },
-    { billerId: null },
+          name: `${base.name} ${link.itemCode}`,
+          providerCategory: base.providerCategory,
+          attributes: base.attributes,
+          convenienceFee: base.convenienceFee,
+          isActive: base.isActive,
+        }),
   );
 
-  target.billerId = biller.billerId;
-  await repo.save(target);
-
-  return true;
+  return 'created';
 }
 
 async function linkProviderBillers(
@@ -423,6 +443,11 @@ async function linkProviderBillers(
   for (const entry of billsCatalog) {
     const biller = billers.get(entry.code);
 
+    if (!biller) {
+      counts.skipped.push(`${entry.code}: biller deleted`);
+      continue;
+    }
+
     for (const [provider, environments] of Object.entries(entry.links)) {
       for (const [environment, link] of Object.entries(environments ?? {})) {
         if (!link) {
@@ -432,7 +457,7 @@ async function linkProviderBillers(
           continue;
         }
 
-        const linked = await linkBiller(
+        const outcome = await linkBiller(
           manager,
           biller,
           provider,
@@ -440,11 +465,17 @@ async function linkProviderBillers(
           link,
         );
 
-        if (linked) {
-          counts.linked += 1;
+        if (outcome === 'created') {
+          counts.linksCreated += 1;
+        } else if (outcome === 'existing') {
+          counts.linksExisting += 1;
         } else {
           counts.skipped.push(
-            `${entry.code} ${provider} ${environment}: ${link.providerCode} not synced yet`,
+            `${entry.code} ${provider} ${environment}: ${
+              outcome === 'taken'
+                ? `${link.providerCode} ${link.itemCode ?? ''} already linked to another biller`.trim()
+                : `${link.providerCode} not synced yet`
+            }`,
           );
         }
       }
@@ -533,6 +564,32 @@ async function seedPricing(
   }
 }
 
+export async function applyBillsCatalog(
+  manager: EntityManager,
+): Promise<BillsCatalogResult> {
+  const counts: SeedCounts = {
+    billersCreated: 0,
+    billersExisting: 0,
+    linksCreated: 0,
+    linksExisting: 0,
+    skipped: [],
+    providerCostsCreated: 0,
+    providerCostsExisting: 0,
+    merchantCreated: 0,
+    merchantExisting: 0,
+  };
+  const billers = await insertMissingBillers(manager, counts);
+
+  await linkProviderBillers(manager, billers, counts);
+  await seedPricing(manager, billers, counts);
+
+  return counts;
+}
+
+export function describeBillsCatalogResult(result: BillsCatalogResult) {
+  return `billers ${result.billersCreated} created / ${result.billersExisting} existing, links ${result.linksCreated} created / ${result.linksExisting} existing, ${result.skipped.length} skipped, provider costs ${result.providerCostsCreated} created / ${result.providerCostsExisting} existing, merchant prices ${result.merchantCreated} created / ${result.merchantExisting} existing`;
+}
+
 export async function seedBillsCatalog(
   dataSource: DataSource = AppDataSource,
 ): Promise<void> {
@@ -545,28 +602,12 @@ export async function seedBillsCatalog(
   try {
     console.log('Seeding bills catalog...');
 
-    const counts: SeedCounts = {
-      billers: 0,
-      linked: 0,
-      skipped: [],
-      providerCostsCreated: 0,
-      providerCostsExisting: 0,
-      merchantCreated: 0,
-      merchantExisting: 0,
-    };
-
-    await dataSource.transaction(async (manager) => {
-      const billers = await upsertBillers(manager);
-      counts.billers = billers.size;
-
-      await linkProviderBillers(manager, billers, counts);
-      await seedPricing(manager, billers, counts);
-    });
-
-    counts.skipped.forEach((reason) => console.log(`  - skipped ${reason}`));
-    console.log(
-      `Bills catalog seeded: ${counts.billers} billers, ${counts.linked} provider links, ${counts.skipped.length} skipped, provider costs ${counts.providerCostsCreated} created / ${counts.providerCostsExisting} already present, merchant prices ${counts.merchantCreated} created / ${counts.merchantExisting} already present`,
+    const result = await dataSource.transaction((manager) =>
+      applyBillsCatalog(manager),
     );
+
+    result.skipped.forEach((reason) => console.log(`  - skipped ${reason}`));
+    console.log(`Bills catalog seeded: ${describeBillsCatalogResult(result)}`);
   } finally {
     if (shouldDestroyDataSource) {
       await dataSource.destroy();

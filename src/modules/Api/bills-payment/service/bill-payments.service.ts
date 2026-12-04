@@ -30,6 +30,7 @@ import { PayBillDto } from '../dto/bills.dto';
 import {
   BILL_NOT_FOUND_AFTER_SUBMISSION_MESSAGE,
   BILL_NOT_FOUND_BEFORE_SUBMISSION_MESSAGE,
+  BillPaymentStatus,
   BillPaymentStatusResult,
 } from '../types/bills-provider';
 import { BillersService, ResolvedBiller } from './billers.service';
@@ -105,7 +106,14 @@ export class BillPaymentsService {
 
     this.assertAmountLimits(resolved, faceAmount);
 
-    if (biller.requiresPhoneNumber && !phoneNumber) {
+    const requiresPhoneNumber =
+      biller.requiresPhoneNumber ||
+      adapter.paymentRequirements(
+        this.billersService.providerBillerRef(resolved.providerBiller),
+        itemCode,
+      ).requiresPhoneNumber;
+
+    if (requiresPhoneNumber && !phoneNumber) {
       throw new BadRequestException('phoneNumber is required for this biller');
     }
 
@@ -168,8 +176,9 @@ export class BillPaymentsService {
           phoneNumber,
           customerName,
           token: null,
-          tokenDetails: null,
           providerStatus: null,
+          submissionResponse: null,
+          statusResponse: null,
         });
         const saved = await manager.getRepository(BillPayments).save(record);
         saved.walletTransaction = debit;
@@ -297,26 +306,40 @@ export class BillPaymentsService {
     const result = await this.queryStatus(transaction);
 
     if (result.status === BillPaymentStatusResult.SUCCESS) {
-      const settled = await this.walletTransactionRepo.update(
-        {
-          walletTransactionId: transaction.walletTransactionId,
-          status: WalletTransactionStatus.PROCESSING,
-        },
-        {
-          status: WalletTransactionStatus.COMPLETED,
-          nextStatusCheckAt: null,
-          statusCheckAttempts: transaction.statusCheckAttempts + 1,
+      const settled = await this.walletTransactionRepo.manager.transaction(
+        async (manager) => {
+          const updated = await manager
+            .getRepository(WalletTransactions)
+            .update(
+              {
+                walletTransactionId: transaction.walletTransactionId,
+                status: WalletTransactionStatus.PROCESSING,
+              },
+              {
+                status: WalletTransactionStatus.COMPLETED,
+                nextStatusCheckAt: null,
+                statusCheckAttempts: transaction.statusCheckAttempts + 1,
+              },
+            );
+
+          if (updated.affected !== 1) {
+            return false;
+          }
+
+          await manager.getRepository(BillPayments).update(
+            { walletTransactionId: transaction.walletTransactionId },
+            {
+              token: result.token,
+              providerStatus: result.providerStatus ?? null,
+              statusResponse: result.providerResponse ?? null,
+            },
+          );
+
+          return true;
         },
       );
 
-      if (settled.affected === 1) {
-        await this.billPaymentRepo.update(
-          { walletTransactionId: transaction.walletTransactionId },
-          {
-            token: result.token,
-            providerStatus: result.providerStatus ?? null,
-          },
-        );
+      if (settled) {
         this.logger.log(
           `Settled bill payment reference=${transaction.reference} providerStatus=${result.providerStatus}`,
         );
@@ -325,6 +348,7 @@ export class BillPaymentsService {
     }
 
     if (result.status === BillPaymentStatusResult.FAILED) {
+      await this.saveStatusResponse(transaction, result);
       await this.failAndRefund(
         transaction,
         WalletTransactionStatus.PROCESSING,
@@ -349,6 +373,7 @@ export class BillPaymentsService {
         );
 
         if (failed.affected === 1) {
+          await this.saveStatusResponse(transaction, result);
           this.logger.warn(
             `Failed bill payment reference=${transaction.reference}: provider has no record since ${new Date(transaction.firstNotFoundAt).toISOString()}; needs manual review`,
           );
@@ -452,6 +477,26 @@ export class BillPaymentsService {
         error instanceof Error ? error.stack : String(error),
       );
       await this.scheduleNextCheck(transaction, expectedStatus);
+    }
+  }
+
+  private async saveStatusResponse(
+    transaction: WalletTransactions,
+    result: BillPaymentStatus,
+  ) {
+    try {
+      await this.billPaymentRepo.update(
+        { walletTransactionId: transaction.walletTransactionId },
+        {
+          providerStatus: result.providerStatus ?? null,
+          statusResponse: result.providerResponse ?? null,
+        },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to save bill status response reference=${transaction.reference}`,
+        error instanceof Error ? error.stack : String(error),
+      );
     }
   }
 

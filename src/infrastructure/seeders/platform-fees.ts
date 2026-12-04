@@ -101,9 +101,47 @@ async function seedMerchantPricing(manager: EntityManager): Promise<number> {
     await manager.save(missing);
   }
 
-  missing.forEach((row) => console.log(`  ✓ merchant price ${row.feeSource}`));
-
   return missing.length;
+}
+
+export type PlatformFeesResult = {
+  merchantCreated: number;
+  providerCostsCreated: number;
+  providerCostsExisting: number;
+};
+
+export async function applyPlatformFees(
+  manager: EntityManager,
+): Promise<PlatformFeesResult> {
+  const merchantCreated = await seedMerchantPricing(manager);
+  const existing = await manager.find(PlatformFeeConfiguration, {
+    where: { billerId: IsNull(), billCategory: IsNull() },
+  });
+  const existingKeys = new Set(
+    existing.map((fee) => `${fee.provider}:${fee.feeSource}`),
+  );
+  const missing = providers.flatMap((provider) =>
+    feeSources
+      .filter((feeSource) => !existingKeys.has(`${provider}:${feeSource}`))
+      .map((feeSource) =>
+        manager.create(PlatformFeeConfiguration, {
+          provider,
+          feeSource,
+          ...getProviderCost(provider, feeSource),
+        }),
+      ),
+  );
+
+  if (missing.length > 0) {
+    await manager.save(missing);
+  }
+
+  return {
+    merchantCreated,
+    providerCostsCreated: missing.length,
+    providerCostsExisting:
+      providers.length * feeSources.length - missing.length,
+  };
 }
 
 export async function seedPlatformFees(
@@ -118,40 +156,13 @@ export async function seedPlatformFees(
   try {
     console.log('Seeding platform fee configuration...');
 
-    await dataSource.transaction(async (manager) => {
-      const merchantCreated = await seedMerchantPricing(manager);
-      const existing = await manager.find(PlatformFeeConfiguration, {
-        where: { billerId: IsNull(), billCategory: IsNull() },
-      });
-      const existingKeys = new Set(
-        existing.map((fee) => `${fee.provider}:${fee.feeSource}`),
-      );
+    const result = await dataSource.transaction((manager) =>
+      applyPlatformFees(manager),
+    );
 
-      const missing = providers.flatMap((provider) =>
-        feeSources
-          .filter((feeSource) => !existingKeys.has(`${provider}:${feeSource}`))
-          .map((feeSource) =>
-            manager.create(PlatformFeeConfiguration, {
-              provider,
-              feeSource,
-              ...getProviderCost(provider, feeSource),
-            }),
-          ),
-      );
-
-      if (missing.length > 0) {
-        await manager.save(missing);
-      }
-
-      missing.forEach((fee) =>
-        console.log(`  ✓ provider cost ${fee.provider} ${fee.feeSource}`),
-      );
-      console.log(
-        `Fees seeded: ${merchantCreated} merchant prices, ${missing.length} provider costs created, ${
-          providers.length * feeSources.length - missing.length
-        } provider costs already present`,
-      );
-    });
+    console.log(
+      `Fees seeded: ${result.merchantCreated} merchant prices created, provider costs ${result.providerCostsCreated} created / ${result.providerCostsExisting} already present`,
+    );
   } finally {
     if (shouldDestroyDataSource) {
       await dataSource.destroy();

@@ -2,6 +2,7 @@ import {
   BillCustomerValidationInput,
   BillCustomerValidationResult,
   BillPaymentInput,
+  BillPaymentRequirements,
   BillPaymentStatus,
   BillPaymentStatusQuery,
   BillPaymentSubmission,
@@ -26,6 +27,11 @@ export interface BillsAdapter {
   validateCustomer(
     input: BillCustomerValidationInput,
   ): Promise<BillCustomerValidationResult>;
+
+  paymentRequirements(
+    biller: ProviderBillerRef,
+    itemCode?: string | null,
+  ): BillPaymentRequirements;
 
   submitPayment(input: BillPaymentInput): Promise<BillPaymentSubmission>;
 

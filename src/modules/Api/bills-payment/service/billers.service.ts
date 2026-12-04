@@ -3,10 +3,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnApplicationBootstrap,
 } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { DataSource, In, IsNull, Not, Repository } from 'typeorm';
 import { RedisConfig } from 'src/infrastructure/redis/redis.config';
 import { ProviderService } from 'src/modules/Api/providers/service/providers.service';
 import {
@@ -24,6 +25,12 @@ import { BillsAdapterFactory } from '../adapters/bills.adapter.factory';
 import { ProviderBillers } from '../entity/provider-billers.entity';
 import { Billers } from '../entity/billers.entity';
 import { ProviderBiller } from '../types/bills-provider';
+import {
+  applyBillsCatalog,
+  describeBillsCatalogResult,
+} from 'src/infrastructure/seeders/bills-catalog';
+import { applyPlatformFees } from 'src/infrastructure/seeders/platform-fees';
+import { insertMissingProviders } from 'src/infrastructure/seeders/providers';
 
 export type BillerView = {
   code: string;
@@ -80,7 +87,7 @@ const BILLER_SYNC_LOCK_KEY = 'lock:bills:biller-sync';
 const BILLER_SYNC_LOCK_TTL_MS = 10 * 60_000;
 
 @Injectable()
-export class BillersService {
+export class BillersService implements OnApplicationBootstrap {
   private readonly logger = new Logger(BillersService.name);
   private readonly redis = new RedisConfig();
 
@@ -89,7 +96,12 @@ export class BillersService {
     private readonly providerService: ProviderService,
     @InjectRepository(ProviderBillers)
     private readonly providerBillerRepo: Repository<ProviderBillers>,
+    private readonly dataSource: DataSource,
   ) {}
+
+  onApplicationBootstrap() {
+    void this.runCatalogJob(true);
+  }
 
   async getCategories(scope: RequestScope): Promise<BillCategory[]> {
     const billers = await this.getAvailableBillers(scope);
@@ -101,9 +113,24 @@ export class BillersService {
     scope: RequestScope,
     category?: BillCategory,
   ): Promise<BillerView[]> {
-    const billers = await this.getAvailableBillers(scope, category);
+    const { environment } = getBusinessScope(scope);
+    const provider = await this.getActiveProvider();
+    const adapter = this.billsAdapterFactory.getBillsAdapter(provider);
+    const providerBillers = await this.findAvailableProviderBillers(
+      provider,
+      environment,
+      category,
+    );
 
-    return billers.map((biller) => this.toBillerView(biller));
+    return providerBillers.map((providerBiller) =>
+      this.toBillerView(
+        providerBiller.biller,
+        adapter.paymentRequirements(
+          this.providerBillerRef(providerBiller),
+          providerBiller.providerItemCode,
+        ).requiresPhoneNumber,
+      ),
+    );
   }
 
   async getPlans(
@@ -240,6 +267,22 @@ export class BillersService {
   ): Promise<Billers[]> {
     const { environment } = getBusinessScope(scope);
     const provider = await this.getActiveProvider();
+    const providerBillers = await this.findAvailableProviderBillers(
+      provider,
+      environment,
+      category,
+    );
+
+    return providerBillers
+      .map((providerBiller) => providerBiller.biller)
+      .filter((biller): biller is Billers => !!biller);
+  }
+
+  private async findAvailableProviderBillers(
+    provider: string,
+    environment: string,
+    category?: BillCategory,
+  ): Promise<ProviderBillers[]> {
     const providerBillers = await this.providerBillerRepo.find({
       where: {
         provider,
@@ -252,9 +295,7 @@ export class BillersService {
       order: { biller: { category: 'ASC', name: 'ASC' } },
     });
 
-    return providerBillers
-      .map((providerBiller) => providerBiller.biller)
-      .filter((biller): biller is Billers => !!biller);
+    return providerBillers.filter((providerBiller) => !!providerBiller.biller);
   }
 
   private async getActiveProvider(): Promise<string> {
@@ -276,33 +317,81 @@ export class BillersService {
     return value.trim().toLowerCase();
   }
 
-  private toBillerView(biller: Billers): BillerView {
+  private toBillerView(
+    biller: Billers,
+    providerRequiresPhoneNumber: boolean,
+  ): BillerView {
     return {
       code: biller.code,
       name: biller.name,
       category: biller.category,
       hasPlans: biller.hasPlans,
       requiresValidation: biller.requiresValidation,
-      requiresPhoneNumber: biller.requiresPhoneNumber,
+      requiresPhoneNumber:
+        biller.requiresPhoneNumber || providerRequiresPhoneNumber,
       minAmount: biller.minAmount,
       maxAmount: biller.maxAmount,
     };
   }
 
-  @Cron(CronExpression.EVERY_10_MINUTES)
+  @Cron('0 */3 * * * *')
   async syncActiveProviderBillersCron() {
+    await this.runCatalogJob(false);
+  }
+
+  private async runCatalogJob(bootstrap: boolean) {
     try {
       await this.redis.withLock(
         BILLER_SYNC_LOCK_KEY,
         BILLER_SYNC_LOCK_TTL_MS,
-        () => this.syncActiveProviderBillers(),
+        async () => {
+          if (bootstrap) {
+            await this.ensureBillsSetup();
+          }
+
+          try {
+            await this.syncActiveProviderBillers();
+          } catch (error) {
+            this.logger.error(
+              'Failed to sync billers',
+              error instanceof Error ? error.stack : String(error),
+            );
+          }
+
+          await this.applyCatalog();
+        },
       );
     } catch (error) {
       this.logger.error(
-        'Failed to sync billers',
+        'Failed to run bills catalog job',
         error instanceof Error ? error.stack : String(error),
       );
     }
+  }
+
+  private async ensureBillsSetup() {
+    const result = await this.dataSource.transaction(async (manager) => ({
+      providers: await insertMissingProviders(
+        manager,
+        ProviderServiceType.BILLS_PAYMENT,
+      ),
+      fees: await applyPlatformFees(manager),
+    }));
+
+    this.logger.log(
+      `Bills setup: providers ${result.providers} created, merchant prices ${result.fees.merchantCreated} created, provider costs ${result.fees.providerCostsCreated} created`,
+    );
+  }
+
+  private async applyCatalog() {
+    const result = await this.dataSource.transaction((manager) =>
+      applyBillsCatalog(manager),
+    );
+
+    this.logger.log(`Bills catalog: ${describeBillsCatalogResult(result)}`);
+    result.skipped.forEach((reason) =>
+      this.logger.debug(`Bills catalog skipped ${reason}`),
+    );
   }
 
   async syncActiveProviderBillers(): Promise<BillerSyncResult[]> {

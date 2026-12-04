@@ -1,4 +1,4 @@
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import AppDataSource from '../database/typeorm.data-source';
 import { Providers } from '../../modules/Api/providers/entity/providers.entity';
 import { CollectionProvider } from '../../modules/Api/collection/adapters/contracts/collection-adapter.types';
@@ -20,7 +20,11 @@ export const providersSeed = [
     serviceType: ProviderServiceType.VIRTUAL_ACCOUNT,
     isActive: false,
   },
-  { ...FCMB, serviceType: ProviderServiceType.VIRTUAL_ACCOUNT, isActive: false },
+  {
+    ...FCMB,
+    serviceType: ProviderServiceType.VIRTUAL_ACCOUNT,
+    isActive: false,
+  },
 
   { ...VFD, serviceType: ProviderServiceType.CARD, isActive: true },
   { ...MONNIFY, serviceType: ProviderServiceType.CARD, isActive: false },
@@ -34,6 +38,34 @@ export const providersSeed = [
 
   { ...VFD, serviceType: ProviderServiceType.BILLS_PAYMENT, isActive: true },
 ];
+
+export async function insertMissingProviders(
+  manager: EntityManager,
+  serviceType?: ProviderServiceType,
+): Promise<number> {
+  let created = 0;
+
+  for (const providerData of providersSeed) {
+    if (serviceType && providerData.serviceType !== serviceType) {
+      continue;
+    }
+
+    const existing = await manager.findOne(Providers, {
+      where: {
+        value: providerData.value,
+        serviceType: providerData.serviceType,
+      },
+      withDeleted: true,
+    });
+
+    if (!existing) {
+      await manager.save(manager.create(Providers, providerData));
+      created += 1;
+    }
+  }
+
+  return created;
+}
 
 export async function seedProviders(
   dataSource: DataSource = AppDataSource,
