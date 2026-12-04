@@ -553,34 +553,36 @@ export class BillersService implements OnApplicationBootstrap {
       },
     });
     const itemsByBiller = new Map<string, ProviderBillItem[]>();
+    const queue = [...billers];
     let failed = 0;
 
-    for (let i = 0; i < billers.length; i += BILLER_ITEMS_SYNC_CONCURRENCY) {
-      const batch = billers.slice(i, i + BILLER_ITEMS_SYNC_CONCURRENCY);
-      const results = await Promise.allSettled(
-        batch.map((biller) =>
-          adapter.listItems(environment, this.providerBillerRef(biller)),
-        ),
-      );
+    const worker = async (): Promise<void> => {
+      const biller = queue.shift();
 
-      results.forEach((result, index) => {
-        const code = batch[index].providerCode;
+      if (!biller) {
+        return;
+      }
 
-        if (result.status === 'fulfilled') {
-          itemsByBiller.set(code, result.value);
-          return;
-        }
-
+      try {
+        itemsByBiller.set(
+          biller.providerCode,
+          await adapter.listItems(environment, this.providerBillerRef(biller)),
+        );
+      } catch (error) {
         failed += 1;
         this.logger.warn(
-          `Biller items sync failed provider=${provider} environment=${environment} biller=${code}: ${
-            result.reason instanceof Error
-              ? result.reason.message
-              : JSON.stringify(result.reason)
+          `Biller items sync failed provider=${provider} environment=${environment} biller=${biller.providerCode}: ${
+            error instanceof Error ? error.message : JSON.stringify(error)
           }`,
         );
-      });
-    }
+      }
+
+      return worker();
+    };
+
+    await Promise.all(
+      Array.from({ length: BILLER_ITEMS_SYNC_CONCURRENCY }, () => worker()),
+    );
 
     const counts = { created: 0, updated: 0, deactivated: 0 };
 
