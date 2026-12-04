@@ -355,6 +355,10 @@ export class VfdClient {
       'billerList',
     );
 
+    this.logger.log(
+      `VFD bills billerList ${environment} GET /billerlist?${query.toString()} response=${JSON.stringify(body)}`,
+    );
+
     return body.data ?? [];
   }
 
@@ -372,6 +376,10 @@ export class VfdClient {
       environment,
       `/billerItems?${query.toString()}`,
       'billerItems',
+    );
+
+    this.logger.log(
+      `VFD bills billerItems ${environment} GET /billerItems?${query.toString()} response=${JSON.stringify(body)}`,
     );
 
     return body.data?.paymentitems ?? [];

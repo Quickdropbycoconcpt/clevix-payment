@@ -353,6 +353,10 @@ export class BillersService implements OnApplicationBootstrap {
   }
 
   private async runCatalogJob(bootstrap: boolean) {
+    this.logger.log(
+      `Bills catalog job started trigger=${bootstrap ? 'startup' : 'cron'}`,
+    );
+
     try {
       await this.redis.withLock(
         BILLER_SYNC_LOCK_KEY,
