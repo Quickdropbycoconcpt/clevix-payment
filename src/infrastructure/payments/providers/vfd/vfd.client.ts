@@ -495,11 +495,29 @@ export class VfdClient {
         ),
       );
 
+      this.logBillsResponse(
+        environment,
+        operation,
+        method,
+        path,
+        response.status,
+        response.data,
+      );
+
       return response.data;
     } catch (error: unknown) {
       const errorBody = isAxiosError<VfdBillsResponse<T>>(error)
         ? error.response?.data
         : undefined;
+
+      this.logBillsResponse(
+        environment,
+        operation,
+        method,
+        path,
+        isAxiosError(error) ? error.response?.status : undefined,
+        errorBody,
+      );
 
       if (options.returnErrorBody && typeof errorBody?.status === 'string') {
         return errorBody;
@@ -512,6 +530,19 @@ export class VfdClient {
         ErrorCode.SERVICE_ERROR,
       );
     }
+  }
+
+  private logBillsResponse(
+    environment: string,
+    operation: string,
+    method: string,
+    path: string,
+    httpStatus: number | undefined,
+    body: unknown,
+  ) {
+    this.logger.log(
+      `VFD bills ${operation} ${environment} ${method.toUpperCase()} ${path} http=${httpStatus ?? 'none'} response=${JSON.stringify(body ?? null)}`,
+    );
   }
 
   private credentialPicker(environment: string): {
