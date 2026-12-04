@@ -35,9 +35,9 @@ export class MerchantPricing1796367000000 implements MigrationInterface {
          "billCategory"::text::"public"."merchant_pricing_billcategory_enum",
          "platformFeeType"::text::"public"."merchant_pricing_feetype_enum",
          "useFlatFee",
-         "platformflatFee",
-         "platformPercentageFee",
-         "PlatformPercentageFeeCap"
+         CASE WHEN "useFlatFee" THEN "platformflatFee" ELSE 0 END,
+         CASE WHEN "useFlatFee" THEN 0 ELSE "platformPercentageFee" END,
+         CASE WHEN "useFlatFee" THEN 0 ELSE "PlatformPercentageFeeCap" END
        FROM "platform_fee_configuration"
        ORDER BY "feeSource", "billerId", "billCategory", "provider"`,
     );
@@ -230,7 +230,13 @@ export class MerchantPricing1796367000000 implements MigrationInterface {
       `SELECT "feeSource", COALESCE("billerId"::text, "billCategory"::text, 'default') AS scope
          FROM "platform_fee_configuration"
          GROUP BY "feeSource", "billerId", "billCategory"
-         HAVING COUNT(DISTINCT ("useFlatFee", "platformflatFee", "platformPercentageFee", "PlatformPercentageFeeCap", "platformFeeType")) > 1`,
+         HAVING COUNT(DISTINCT (
+           "platformFeeType",
+           "useFlatFee",
+           CASE WHEN "useFlatFee" THEN "platformflatFee" ELSE 0 END,
+           CASE WHEN "useFlatFee" THEN 0 ELSE "platformPercentageFee" END,
+           CASE WHEN "useFlatFee" THEN 0 ELSE "PlatformPercentageFeeCap" END
+         )) > 1`,
     )) as { feeSource: string; scope: string }[];
 
     if (conflicts.length > 0) {
@@ -247,7 +253,13 @@ export class MerchantPricing1796367000000 implements MigrationInterface {
       `SELECT "businessId", "feeSource"
          FROM "business_fee_configuration"
          GROUP BY "businessId", "feeSource", "billerId", "billCategory"
-         HAVING COUNT(DISTINCT ("feeType", "useFlatFee", "businessFeeFlat", "businessPercentageFee", "businessPercentageFeeCap")) > 1`,
+         HAVING COUNT(DISTINCT (
+           "feeType",
+           "useFlatFee",
+           CASE WHEN "useFlatFee" THEN "businessFeeFlat" ELSE 0 END,
+           CASE WHEN "useFlatFee" THEN 0 ELSE "businessPercentageFee" END,
+           CASE WHEN "useFlatFee" THEN 0 ELSE "businessPercentageFeeCap" END
+         )) > 1`,
     )) as { businessId: string; feeSource: string }[];
 
     if (conflicts.length > 0) {
