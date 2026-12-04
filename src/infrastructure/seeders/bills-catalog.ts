@@ -115,8 +115,18 @@ export const billsCatalog: CatalogBiller[] = [
     providerCode: '9MOBILE_NIGERIA',
   }),
 
-  data('mtn-data', 'MTN Data', { providerCode: 'MTN_NIGERIA_DATA' }),
-  data('airtel-data', 'Airtel Data', { providerCode: 'AIRTEL_VBANK_DATA' }),
+  data(
+    'mtn-data',
+    'MTN Data',
+    { providerCode: 'MTN_NIGERIA_DATA' },
+    { providerCode: 'MTN_NIGERIA2_DATA' },
+  ),
+  data(
+    'airtel-data',
+    'Airtel Data',
+    { providerCode: 'AIRTEL_VBANK_DATA' },
+    { providerCode: 'AIRTEL_NIGERIA_DATA' },
+  ),
   data('glo-data', 'Glo Data', { providerCode: 'GLO_VBANK_DATA' }),
   data('9mobile-data', '9mobile Data', {
     providerCode: '9MOBILE_NIGERIA_DATA',
@@ -129,7 +139,10 @@ export const billsCatalog: CatalogBiller[] = [
     hasPlans: true,
     requiresValidation: true,
     links: {
-      [BillsProvider.VFD]: allEnvironments({ providerCode: 'dstv' }),
+      [BillsProvider.VFD]: allEnvironments(
+        { providerCode: 'dstv' },
+        { providerCode: 'DSTV_CORALPAY' },
+      ),
     },
   },
   {
@@ -154,14 +167,24 @@ export const billsCatalog: CatalogBiller[] = [
     },
   },
 
-  electricity('ikedc-prepaid', 'Ikeja Electric Prepaid', {
-    providerCode: 'IKEDC',
-    itemCode: 'IKEDC_PREPAID',
-  }),
-  electricity('ikedc-postpaid', 'Ikeja Electric Postpaid', {
-    providerCode: 'IKEDC',
-    itemCode: 'IKEDC_POSTPAID',
-  }),
+  electricity(
+    'ikedc-prepaid',
+    'Ikeja Electric Prepaid',
+    { providerCode: 'IKEDC', itemCode: 'IKEDC_PREPAID' },
+    {
+      providerCode: 'OFFLINE_PREPAID_IKEDC',
+      itemCode: 'OFFLINE_PREPAID_IKEDC',
+    },
+  ),
+  electricity(
+    'ikedc-postpaid',
+    'Ikeja Electric Postpaid',
+    { providerCode: 'IKEDC', itemCode: 'IKEDC_POSTPAID' },
+    {
+      providerCode: 'OFFLINE_POSTPAID_IKEDC',
+      itemCode: 'OFFLINE_POSTPAID_IKEDC',
+    },
+  ),
   electricity('ekedc-prepaid', 'Eko Electricity Prepaid', {
     providerCode: 'EKEDC',
     itemCode: 'EKEDC_PREPAID',

@@ -30,7 +30,11 @@ export class VfdBillsProvider implements BillsAdapter {
   private readonly FAILED_CODE = '99';
   private readonly PENDING_CODE = '09';
   private readonly NOT_FOUND_CODE = '108';
-  private readonly PHONE_NUMBER_REQUIRED_BILLERS = new Set(['IKEDC']);
+  private readonly PHONE_NUMBER_REQUIRED_BILLERS = new Set([
+    'IKEDC',
+    'OFFLINE_PREPAID_IKEDC',
+    'OFFLINE_POSTPAID_IKEDC',
+  ]);
 
   constructor(private readonly vfdClient: VfdClient) {}
 
