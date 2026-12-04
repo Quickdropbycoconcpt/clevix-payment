@@ -95,8 +95,6 @@ const NIGERIAN_MOBILE_NUMBER = /^(?:\+?234|0)([789][01]\d{8})$/;
 
 const BILLER_SYNC_LOCK_KEY = 'lock:bills:biller-sync';
 const BILLER_SYNC_LOCK_TTL_MS = 20 * 60_000;
-const BILLER_ITEMS_SYNCED_KEY = 'bills:biller-items-synced';
-const BILLER_ITEMS_SYNC_INTERVAL_SECONDS = 30 * 60;
 const BILLER_ITEMS_SYNC_CONCURRENCY = 5;
 
 @Injectable()
@@ -347,7 +345,7 @@ export class BillersService implements OnApplicationBootstrap {
     };
   }
 
-  @Cron('0 */3 * * * *')
+  @Cron('0 0 2 * * *', { timeZone: 'Africa/Lagos' })
   async syncActiveProviderBillersCron() {
     await this.runCatalogJob(false);
   }
@@ -367,9 +365,7 @@ export class BillersService implements OnApplicationBootstrap {
           }
 
           try {
-            await this.syncActiveProviderBillers(
-              bootstrap || (await this.itemSyncDue()),
-            );
+            await this.syncActiveProviderBillers();
           } catch (error) {
             this.logger.error(
               'Failed to sync billers',
@@ -413,34 +409,18 @@ export class BillersService implements OnApplicationBootstrap {
     );
   }
 
-  private async itemSyncDue(): Promise<boolean> {
-    return !(await this.redis.retrieveData(BILLER_ITEMS_SYNCED_KEY));
-  }
-
-  async syncActiveProviderBillers(
-    withItems = false,
-  ): Promise<BillerSyncResult[]> {
+  async syncActiveProviderBillers(): Promise<BillerSyncResult[]> {
     const provider = await this.getActiveProvider();
     const environments = [RequestEnvironment.TEST, RequestEnvironment.LIVE];
     const results = await Promise.allSettled(
       environments.map(async (environment) => {
         const result = await this.syncProviderBillers(provider, environment);
 
-        if (withItems) {
-          await this.syncProviderBillerItems(provider, environment);
-        }
+        await this.syncProviderBillerItems(provider, environment);
 
         return result;
       }),
     );
-
-    if (withItems) {
-      await this.redis.storeData(
-        BILLER_ITEMS_SYNCED_KEY,
-        new Date().toISOString(),
-        BILLER_ITEMS_SYNC_INTERVAL_SECONDS,
-      );
-    }
 
     return results.flatMap((result, index) => {
       if (result.status === 'fulfilled') {
