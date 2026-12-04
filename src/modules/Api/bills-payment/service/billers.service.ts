@@ -24,7 +24,7 @@ import { ErrorCode } from 'src/shared/exceptions/error-codes';
 import { BillsAdapterFactory } from '../adapters/bills.adapter.factory';
 import { ProviderBillers } from '../entity/provider-billers.entity';
 import { Billers } from '../entity/billers.entity';
-import { ProviderBiller } from '../types/bills-provider';
+import { ProviderBiller, ProviderBillItem } from '../types/bills-provider';
 import {
   applyBillsCatalog,
   describeBillsCatalogResult,
@@ -77,6 +77,16 @@ export type BillerSyncResult = {
   deactivated: number;
 };
 
+export type BillerItemSyncResult = {
+  provider: string;
+  environment: string;
+  billers: number;
+  failed: number;
+  created: number;
+  updated: number;
+  deactivated: number;
+};
+
 const PHONE_NUMBER_CATEGORIES = new Set<BillCategory>([
   BillCategory.AIRTIME,
   BillCategory.DATA,
@@ -84,7 +94,10 @@ const PHONE_NUMBER_CATEGORIES = new Set<BillCategory>([
 const NIGERIAN_MOBILE_NUMBER = /^(?:\+?234|0)([789][01]\d{8})$/;
 
 const BILLER_SYNC_LOCK_KEY = 'lock:bills:biller-sync';
-const BILLER_SYNC_LOCK_TTL_MS = 10 * 60_000;
+const BILLER_SYNC_LOCK_TTL_MS = 20 * 60_000;
+const BILLER_ITEMS_SYNCED_KEY = 'bills:biller-items-synced';
+const BILLER_ITEMS_SYNC_INTERVAL_SECONDS = 30 * 60;
+const BILLER_ITEMS_SYNC_CONCURRENCY = 5;
 
 @Injectable()
 export class BillersService implements OnApplicationBootstrap {
@@ -350,7 +363,9 @@ export class BillersService implements OnApplicationBootstrap {
           }
 
           try {
-            await this.syncActiveProviderBillers();
+            await this.syncActiveProviderBillers(
+              bootstrap || (await this.itemSyncDue()),
+            );
           } catch (error) {
             this.logger.error(
               'Failed to sync billers',
@@ -394,14 +409,34 @@ export class BillersService implements OnApplicationBootstrap {
     );
   }
 
-  async syncActiveProviderBillers(): Promise<BillerSyncResult[]> {
+  private async itemSyncDue(): Promise<boolean> {
+    return !(await this.redis.retrieveData(BILLER_ITEMS_SYNCED_KEY));
+  }
+
+  async syncActiveProviderBillers(
+    withItems = false,
+  ): Promise<BillerSyncResult[]> {
     const provider = await this.getActiveProvider();
     const environments = [RequestEnvironment.TEST, RequestEnvironment.LIVE];
     const results = await Promise.allSettled(
-      environments.map((environment) =>
-        this.syncProviderBillers(provider, environment),
-      ),
+      environments.map(async (environment) => {
+        const result = await this.syncProviderBillers(provider, environment);
+
+        if (withItems) {
+          await this.syncProviderBillerItems(provider, environment);
+        }
+
+        return result;
+      }),
     );
+
+    if (withItems) {
+      await this.redis.storeData(
+        BILLER_ITEMS_SYNCED_KEY,
+        new Date().toISOString(),
+        BILLER_ITEMS_SYNC_INTERVAL_SECONDS,
+      );
+    }
 
     return results.flatMap((result, index) => {
       if (result.status === 'fulfilled') {
@@ -515,6 +550,143 @@ export class BillersService implements OnApplicationBootstrap {
       provider,
       environment,
       total: billersByCode.size,
+      ...counts,
+    };
+  }
+
+  async syncProviderBillerItems(
+    providerValue: string,
+    environment: string,
+  ): Promise<BillerItemSyncResult> {
+    const provider = providerValue.trim().toLowerCase();
+    const adapter = this.billsAdapterFactory.getBillsAdapter(provider);
+    const billers = await this.providerBillerRepo.find({
+      where: {
+        provider,
+        environment,
+        providerItemCode: IsNull(),
+        isActive: true,
+      },
+    });
+    const itemsByBiller = new Map<string, ProviderBillItem[]>();
+    let failed = 0;
+
+    for (let i = 0; i < billers.length; i += BILLER_ITEMS_SYNC_CONCURRENCY) {
+      const batch = billers.slice(i, i + BILLER_ITEMS_SYNC_CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map((biller) =>
+          adapter.listItems(environment, this.providerBillerRef(biller)),
+        ),
+      );
+
+      results.forEach((result, index) => {
+        const code = batch[index].providerCode;
+
+        if (result.status === 'fulfilled') {
+          itemsByBiller.set(code, result.value);
+          return;
+        }
+
+        failed += 1;
+        this.logger.warn(
+          `Biller items sync failed provider=${provider} environment=${environment} biller=${code}: ${
+            result.reason instanceof Error
+              ? result.reason.message
+              : JSON.stringify(result.reason)
+          }`,
+        );
+      });
+    }
+
+    const counts = { created: 0, updated: 0, deactivated: 0 };
+
+    await this.providerBillerRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(ProviderBillers);
+      const syncedCodes = [...itemsByBiller.keys()];
+
+      if (syncedCodes.length === 0) {
+        return;
+      }
+
+      const existing = await repo.find({
+        where: {
+          provider,
+          environment,
+          providerCode: In(syncedCodes),
+          providerItemCode: Not(IsNull()),
+        },
+        withDeleted: true,
+      });
+      const existingByKey = new Map(
+        existing.map((row) => [
+          `${row.providerCode}:${row.providerItemCode}`,
+          row,
+        ]),
+      );
+      const returnedKeys = new Set<string>();
+      const rows: ProviderBillers[] = [];
+
+      for (const biller of billers) {
+        const items = itemsByBiller.get(biller.providerCode);
+
+        for (const item of items ?? []) {
+          const key = `${biller.providerCode}:${item.code}`;
+
+          if (returnedKeys.has(key)) {
+            continue;
+          }
+
+          returnedKeys.add(key);
+          const current = existingByKey.get(key);
+          const row =
+            current ??
+            repo.create({
+              provider,
+              environment,
+              providerCode: biller.providerCode,
+              providerItemCode: item.code,
+            });
+
+          row.name = item.name;
+          row.providerCategory = biller.providerCategory;
+          row.attributes = biller.attributes;
+          row.convenienceFee = biller.convenienceFee;
+          row.isActive = true;
+          row.deletedAt = null;
+          rows.push(row);
+
+          if (current) {
+            counts.updated += 1;
+          } else {
+            counts.created += 1;
+          }
+        }
+      }
+
+      existing
+        .filter(
+          (row) =>
+            row.isActive &&
+            !returnedKeys.has(`${row.providerCode}:${row.providerItemCode}`),
+        )
+        .forEach((row) => {
+          row.isActive = false;
+          rows.push(row);
+          counts.deactivated += 1;
+        });
+
+      await repo.save(rows, { chunk: 500 });
+    });
+
+    this.logger.log(
+      `Synced biller items provider=${provider} environment=${environment} billers=${itemsByBiller.size} failed=${failed} created=${counts.created} updated=${counts.updated} deactivated=${counts.deactivated}`,
+    );
+
+    return {
+      provider,
+      environment,
+      billers: itemsByBiller.size,
+      failed,
       ...counts,
     };
   }

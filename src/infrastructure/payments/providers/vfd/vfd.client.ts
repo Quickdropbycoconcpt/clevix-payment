@@ -495,22 +495,13 @@ export class VfdClient {
         ),
       );
 
-      this.logBillsResponse(
-        environment,
-        operation,
-        method,
-        path,
-        response.status,
-        response.data,
-      );
-
       return response.data;
     } catch (error: unknown) {
       const errorBody = isAxiosError<VfdBillsResponse<T>>(error)
         ? error.response?.data
         : undefined;
 
-      this.logBillsResponse(
+      this.logBillsError(
         environment,
         operation,
         method,
@@ -532,7 +523,7 @@ export class VfdClient {
     }
   }
 
-  private logBillsResponse(
+  private logBillsError(
     environment: string,
     operation: string,
     method: string,
@@ -540,7 +531,7 @@ export class VfdClient {
     httpStatus: number | undefined,
     body: unknown,
   ) {
-    this.logger.log(
+    this.logger.error(
       `VFD bills ${operation} ${environment} ${method.toUpperCase()} ${path} http=${httpStatus ?? 'none'} response=${JSON.stringify(body ?? null)}`,
     );
   }

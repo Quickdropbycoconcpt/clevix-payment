@@ -1,4 +1,4 @@
-import { DataSource, EntityManager, IsNull } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
 import AppDataSource from '../database/typeorm.data-source';
 import { Billers } from '../../modules/Api/bills-payment/entity/billers.entity';
 import { ProviderBillers } from '../../modules/Api/bills-payment/entity/provider-billers.entity';
@@ -28,10 +28,7 @@ type CatalogBiller = {
   maxAmount?: string | null;
   isActive?: boolean;
   links: Partial<
-    Record<
-      BillsProvider,
-      Partial<Record<RequestEnvironment, ProviderLink | null>>
-    >
+    Record<BillsProvider, Partial<Record<RequestEnvironment, ProviderLink[]>>>
   >;
 };
 
@@ -52,10 +49,10 @@ type MerchantPrice = {
 };
 
 const allEnvironments = (
-  link: ProviderLink | null,
-): Record<RequestEnvironment, ProviderLink | null> => ({
-  [RequestEnvironment.TEST]: link,
-  [RequestEnvironment.LIVE]: link,
+  ...links: ProviderLink[]
+): Record<RequestEnvironment, ProviderLink[]> => ({
+  [RequestEnvironment.TEST]: links,
+  [RequestEnvironment.LIVE]: links,
 });
 
 const AIRTIME_LIMITS = { minAmount: '5000', maxAmount: '5000000' };
@@ -64,50 +61,58 @@ const ELECTRICITY_LIMITS = { minAmount: '100000', maxAmount: '50000000' };
 const airtime = (
   code: string,
   name: string,
-  link: ProviderLink | null,
+  ...links: ProviderLink[]
 ): CatalogBiller => ({
   code,
   name,
   category: BillCategory.AIRTIME,
   ...AIRTIME_LIMITS,
-  links: { [BillsProvider.VFD]: allEnvironments(link) },
+  links: { [BillsProvider.VFD]: allEnvironments(...links) },
 });
 
 const data = (
   code: string,
   name: string,
-  link: ProviderLink | null,
+  ...links: ProviderLink[]
 ): CatalogBiller => ({
   code,
   name,
   category: BillCategory.DATA,
   hasPlans: true,
-  links: { [BillsProvider.VFD]: allEnvironments(link) },
+  links: { [BillsProvider.VFD]: allEnvironments(...links) },
 });
 
 const electricity = (
   code: string,
   name: string,
-  link: ProviderLink | null,
+  ...links: ProviderLink[]
 ): CatalogBiller => ({
   code,
   name,
   category: BillCategory.ELECTRICITY,
   requiresValidation: true,
   ...ELECTRICITY_LIMITS,
-  links: { [BillsProvider.VFD]: allEnvironments(link) },
+  links: { [BillsProvider.VFD]: allEnvironments(...links) },
 });
 
 export const billsCatalog: CatalogBiller[] = [
-  airtime('mtn-airtime', 'MTN Airtime', null),
+  airtime(
+    'mtn-airtime',
+    'MTN Airtime',
+    { providerCode: 'MTN_NIGERIA2' },
+    { providerCode: 'CS_MTN' },
+  ),
   airtime('airtel-airtime', 'Airtel Airtime', {
     providerCode: 'AIRTEL_NIGERIA',
-    itemCode: 'AIRTEL_VTU',
   }),
-  airtime('glo-airtime', 'Glo Airtime', null),
+  airtime(
+    'glo-airtime',
+    'Glo Airtime',
+    { providerCode: 'glong' },
+    { providerCode: 'GLO_VBANK' },
+  ),
   airtime('9mobile-airtime', '9mobile Airtime', {
     providerCode: '9MOBILE_NIGERIA',
-    itemCode: '9MOBILE_VTU',
   }),
 
   data('mtn-data', 'MTN Data', { providerCode: 'MTN_NIGERIA_DATA' }),
@@ -173,22 +178,30 @@ export const billsCatalog: CatalogBiller[] = [
     providerCode: 'AEDC',
     itemCode: 'AEDC_POSTPAID',
   }),
-  electricity('kaedco-prepaid', 'Kaduna Electric Prepaid', {
-    providerCode: 'AEDC',
-    itemCode: 'KAEDCO_PREPAID',
-  }),
-  electricity('kaedco-postpaid', 'Kaduna Electric Postpaid', {
-    providerCode: 'AEDC',
-    itemCode: 'KAEDCO_POSTPAID',
-  }),
-  electricity('ibedc-prepaid', 'Ibadan Electricity Prepaid', {
-    providerCode: 'BEDC',
-    itemCode: 'IBEDC_PREPAID',
-  }),
-  electricity('ibedc-postpaid', 'Ibadan Electricity Postpaid', {
-    providerCode: 'BEDC',
-    itemCode: 'IBEDC_POSTPAID',
-  }),
+  electricity(
+    'kaedco-prepaid',
+    'Kaduna Electric Prepaid',
+    { providerCode: 'KAEDCO', itemCode: 'KAEDCO_PREPAID' },
+    { providerCode: 'AEDC', itemCode: 'KAEDCO_PREPAID' },
+  ),
+  electricity(
+    'kaedco-postpaid',
+    'Kaduna Electric Postpaid',
+    { providerCode: 'KAEDCO', itemCode: 'KAEDCO_POSTPAID' },
+    { providerCode: 'AEDC', itemCode: 'KAEDCO_POSTPAID' },
+  ),
+  electricity(
+    'ibedc-prepaid',
+    'Ibadan Electricity Prepaid',
+    { providerCode: 'IBEDC', itemCode: 'IBEDC_PREPAID' },
+    { providerCode: 'BEDC', itemCode: 'IBEDC_PREPAID' },
+  ),
+  electricity(
+    'ibedc-postpaid',
+    'Ibadan Electricity Postpaid',
+    { providerCode: 'IBEDC', itemCode: 'IBEDC_POSTPAID' },
+    { providerCode: 'BEDC', itemCode: 'IBEDC_POSTPAID' },
+  ),
   electricity('eedc-prepaid', 'Enugu Electricity Prepaid', {
     providerCode: 'EEDC',
     itemCode: 'ENUGU_PREPAID',
@@ -315,6 +328,7 @@ export type BillsCatalogResult = {
   billersExisting: number;
   linksCreated: number;
   linksExisting: number;
+  linksRemoved: number;
   skipped: string[];
   providerCostsCreated: number;
   providerCostsExisting: number;
@@ -358,14 +372,82 @@ async function insertMissingBillers(
   );
 }
 
-type LinkOutcome = 'created' | 'existing' | 'not-synced' | 'taken';
+type LinkOutcome = {
+  status: 'created' | 'existing' | 'skipped';
+  reason?: string;
+};
+
+function isUsableLink(biller: Billers, row: ProviderBillers): boolean {
+  return (
+    !row.deletedAt &&
+    row.isActive &&
+    (biller.hasPlans
+      ? row.providerItemCode === null
+      : row.providerItemCode !== null)
+  );
+}
+
+async function findLinkTarget(
+  manager: EntityManager,
+  biller: Billers,
+  provider: string,
+  environment: string,
+  link: ProviderLink,
+): Promise<ProviderBillers | string> {
+  const repo = manager.getRepository(ProviderBillers);
+  const base = await repo.findOne({
+    where: {
+      provider,
+      environment,
+      providerCode: link.providerCode,
+      providerItemCode: IsNull(),
+      isActive: true,
+    },
+  });
+
+  if (!base) {
+    return `${link.providerCode} not synced`;
+  }
+
+  let target = base;
+
+  if (!biller.hasPlans) {
+    const items = await repo.find({
+      where: {
+        provider,
+        environment,
+        providerCode: link.providerCode,
+        providerItemCode: link.itemCode ?? Not(IsNull()),
+        isActive: true,
+      },
+    });
+
+    if (items.length !== 1) {
+      return link.itemCode
+        ? `${link.providerCode} ${link.itemCode} not synced`
+        : `${link.providerCode} has ${items.length} items, expected 1`;
+    }
+
+    target = items[0];
+  }
+
+  if (target.billerId) {
+    return (
+      `${link.providerCode} ${target.providerItemCode ?? ''}`.trim() +
+      ' already linked to another biller'
+    );
+  }
+
+  return target;
+}
 
 async function linkBiller(
   manager: EntityManager,
   biller: Billers,
   provider: string,
   environment: string,
-  link: ProviderLink,
+  links: ProviderLink[],
+  counts: SeedCounts,
 ): Promise<LinkOutcome> {
   const repo = manager.getRepository(ProviderBillers);
   const linked = await repo.findOne({
@@ -374,65 +456,41 @@ async function linkBiller(
   });
 
   if (linked) {
-    return 'existing';
-  }
-
-  const base = await repo.findOne({
-    where: {
-      provider,
-      environment,
-      providerCode: link.providerCode,
-      providerItemCode: IsNull(),
-    },
-  });
-
-  if (!base) {
-    return 'not-synced';
-  }
-
-  if (!link.itemCode) {
-    if (base.billerId) {
-      return 'taken';
+    if (isUsableLink(biller, linked)) {
+      return { status: 'existing' };
     }
 
-    base.billerId = biller.billerId;
-    await repo.save(base);
-
-    return 'created';
+    linked.billerId = null;
+    await repo.save(linked);
+    counts.linksRemoved += 1;
   }
 
-  const item = await repo.findOne({
-    where: {
+  const reasons: string[] = [];
+
+  for (const link of links) {
+    const target = await findLinkTarget(
+      manager,
+      biller,
       provider,
       environment,
-      providerCode: link.providerCode,
-      providerItemCode: link.itemCode,
-    },
-    withDeleted: true,
-  });
+      link,
+    );
 
-  if (item?.billerId) {
-    return 'taken';
+    if (typeof target === 'string') {
+      reasons.push(target);
+      continue;
+    }
+
+    target.billerId = biller.billerId;
+    await repo.save(target);
+
+    return { status: 'created' };
   }
 
-  await repo.save(
-    item
-      ? Object.assign(item, { billerId: biller.billerId })
-      : repo.create({
-          billerId: biller.billerId,
-          provider,
-          environment,
-          providerCode: link.providerCode,
-          providerItemCode: link.itemCode,
-          name: `${base.name} ${link.itemCode}`,
-          providerCategory: base.providerCategory,
-          attributes: base.attributes,
-          convenienceFee: base.convenienceFee,
-          isActive: base.isActive,
-        }),
-  );
-
-  return 'created';
+  return {
+    status: 'skipped',
+    reason: reasons.join('; ') || 'no provider mapping',
+  };
 }
 
 async function linkProviderBillers(
@@ -449,33 +507,23 @@ async function linkProviderBillers(
     }
 
     for (const [provider, environments] of Object.entries(entry.links)) {
-      for (const [environment, link] of Object.entries(environments ?? {})) {
-        if (!link) {
-          counts.skipped.push(
-            `${entry.code} ${provider} ${environment}: no provider mapping`,
-          );
-          continue;
-        }
-
+      for (const [environment, links] of Object.entries(environments ?? {})) {
         const outcome = await linkBiller(
           manager,
           biller,
           provider,
           environment,
-          link,
+          links,
+          counts,
         );
 
-        if (outcome === 'created') {
+        if (outcome.status === 'created') {
           counts.linksCreated += 1;
-        } else if (outcome === 'existing') {
+        } else if (outcome.status === 'existing') {
           counts.linksExisting += 1;
         } else {
           counts.skipped.push(
-            `${entry.code} ${provider} ${environment}: ${
-              outcome === 'taken'
-                ? `${link.providerCode} ${link.itemCode ?? ''} already linked to another biller`.trim()
-                : `${link.providerCode} not synced yet`
-            }`,
+            `${entry.code} ${provider} ${environment}: ${outcome.reason}`,
           );
         }
       }
@@ -572,6 +620,7 @@ export async function applyBillsCatalog(
     billersExisting: 0,
     linksCreated: 0,
     linksExisting: 0,
+    linksRemoved: 0,
     skipped: [],
     providerCostsCreated: 0,
     providerCostsExisting: 0,
@@ -587,7 +636,7 @@ export async function applyBillsCatalog(
 }
 
 export function describeBillsCatalogResult(result: BillsCatalogResult) {
-  return `billers ${result.billersCreated} created / ${result.billersExisting} existing, links ${result.linksCreated} created / ${result.linksExisting} existing, ${result.skipped.length} skipped, provider costs ${result.providerCostsCreated} created / ${result.providerCostsExisting} existing, merchant prices ${result.merchantCreated} created / ${result.merchantExisting} existing`;
+  return `billers ${result.billersCreated} created / ${result.billersExisting} existing, links ${result.linksCreated} created / ${result.linksExisting} existing / ${result.linksRemoved} removed, ${result.skipped.length} skipped, provider costs ${result.providerCostsCreated} created / ${result.providerCostsExisting} existing, merchant prices ${result.merchantCreated} created / ${result.merchantExisting} existing`;
 }
 
 export async function seedBillsCatalog(
