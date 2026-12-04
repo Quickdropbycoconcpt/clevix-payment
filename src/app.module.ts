@@ -27,6 +27,7 @@ import { FeatureManagementModule } from './modules/admin-management/feature-mana
 import { PaginationInterceptor } from './shared/http/pagination.interceptor';
 import { TokenModule } from './modules/token-management/token.module';
 import { InternalPaymentSwipeModule } from './modules/Api/internal-sweep/internal-sweep.module';
+import { BillsPaymentModule } from './modules/Api/bills-payment/bills-payment.module';
 
 @Module({
   imports: [
@@ -69,6 +70,7 @@ import { InternalPaymentSwipeModule } from './modules/Api/internal-sweep/interna
     FeatureManagementModule,
     TokenModule,
     InternalPaymentSwipeModule,
+    BillsPaymentModule,
   ],
   providers: [
     {

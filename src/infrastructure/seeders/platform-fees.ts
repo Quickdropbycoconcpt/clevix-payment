@@ -1,37 +1,51 @@
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import AppDataSource from '../database/typeorm.data-source';
 import { PlatformFeeConfiguration } from '../../modules/fees-configuration/entity/platformFee_config.entity';
 import { CollectionProvider } from '../../modules/Api/collection/adapters/contracts/collection-adapter.types';
-import { CollectionChannel, TransactionSource } from '../../shared/enum';
+import { MerchantPricing } from '../../modules/fees-configuration/entity/merchant_pricing.entity';
+import {
+  CollectionChannel,
+  FeeType,
+  TransactionSource,
+} from '../../shared/enum';
 
-const TRANSFER_FEE = {
+type MerchantPrice = {
+  useFlatFee: boolean;
+  flatFee: number;
+  percentageFee: number;
+  percentageFeeCap: number;
+};
+
+const TRANSFER_PRICE: MerchantPrice = {
   useFlatFee: true,
-  platformflatFee: 15,
-  platformPercentageFee: 0,
-  PlatformPercentageFeeCap: 0,
+  flatFee: 15,
+  percentageFee: 0,
+  percentageFeeCap: 0,
 };
 
-const COLLECTION_FEE = {
+const COLLECTION_PRICE: MerchantPrice = {
   useFlatFee: false,
-  platformflatFee: 200,
-  platformPercentageFee: 0.015,
-  PlatformPercentageFeeCap: 2000,
+  flatFee: 0,
+  percentageFee: 0.015,
+  percentageFeeCap: 2000,
 };
 
-const feeBySource: Record<string, typeof TRANSFER_FEE> = {
-  [TransactionSource.TRANSFER]: TRANSFER_FEE,
-  [CollectionChannel.VIRTUAL_ACCOUNT]: COLLECTION_FEE,
-  [CollectionChannel.POS]: COLLECTION_FEE,
-  [CollectionChannel.DEBIT_CARD]: COLLECTION_FEE,
+export const merchantPriceBySource: Record<string, MerchantPrice> = {
+  [TransactionSource.TRANSFER]: TRANSFER_PRICE,
+  [CollectionChannel.VIRTUAL_ACCOUNT]: COLLECTION_PRICE,
+  [CollectionChannel.POS]: COLLECTION_PRICE,
+  [CollectionChannel.DEBIT_CARD]: COLLECTION_PRICE,
 };
 
 type ProviderCost = {
+  useFlatFee: boolean;
   providerflatFee: number;
   providerPercentageFee: number;
   providerPercentageFeeCap: number;
 };
 
 const NO_COST: ProviderCost = {
+  useFlatFee: false,
   providerflatFee: 0,
   providerPercentageFee: 0,
   providerPercentageFeeCap: 0,
@@ -42,7 +56,7 @@ const providerCosts: Record<
   { transfer: ProviderCost; collection: ProviderCost }
 > = {
   [CollectionProvider.VFD]: {
-    transfer: { ...NO_COST, providerflatFee: 10 },
+    transfer: { ...NO_COST, useFlatFee: true, providerflatFee: 10 },
     collection: {
       ...NO_COST,
       providerPercentageFee: 0.003,
@@ -50,7 +64,7 @@ const providerCosts: Record<
     },
   },
   [CollectionProvider.MONNIFY]: {
-    transfer: { ...NO_COST, providerflatFee: 10 },
+    transfer: { ...NO_COST, useFlatFee: true, providerflatFee: 10 },
     collection: {
       ...NO_COST,
       providerPercentageFee: 0.015,
@@ -61,11 +75,36 @@ const providerCosts: Record<
 };
 
 const providers = Object.keys(providerCosts);
+const feeSources = Object.keys(merchantPriceBySource);
 
 const getProviderCost = (provider: string, feeSource: string): ProviderCost =>
-  feeSource === TransactionSource.TRANSFER
+  feeSource === String(TransactionSource.TRANSFER)
     ? providerCosts[provider].transfer
     : providerCosts[provider].collection;
+
+async function seedMerchantPricing(manager: EntityManager): Promise<number> {
+  const existing = await manager.find(MerchantPricing, {
+    where: { billerId: IsNull(), billCategory: IsNull() },
+  });
+  const existingSources = new Set(existing.map((row) => row.feeSource));
+  const missing = Object.entries(merchantPriceBySource)
+    .filter(([feeSource]) => !existingSources.has(feeSource))
+    .map(([feeSource, price]) =>
+      manager.create(MerchantPricing, {
+        feeSource,
+        feeType: FeeType.FEE,
+        ...price,
+      }),
+    );
+
+  if (missing.length > 0) {
+    await manager.save(missing);
+  }
+
+  missing.forEach((row) => console.log(`  ✓ merchant price ${row.feeSource}`));
+
+  return missing.length;
+}
 
 export async function seedPlatformFees(
   dataSource: DataSource = AppDataSource,
@@ -80,19 +119,21 @@ export async function seedPlatformFees(
     console.log('Seeding platform fee configuration...');
 
     await dataSource.transaction(async (manager) => {
-      const existing = await manager.find(PlatformFeeConfiguration);
+      const merchantCreated = await seedMerchantPricing(manager);
+      const existing = await manager.find(PlatformFeeConfiguration, {
+        where: { billerId: IsNull(), billCategory: IsNull() },
+      });
       const existingKeys = new Set(
         existing.map((fee) => `${fee.provider}:${fee.feeSource}`),
       );
 
       const missing = providers.flatMap((provider) =>
-        Object.entries(feeBySource)
-          .filter(([feeSource]) => !existingKeys.has(`${provider}:${feeSource}`))
-          .map(([feeSource, fee]) =>
+        feeSources
+          .filter((feeSource) => !existingKeys.has(`${provider}:${feeSource}`))
+          .map((feeSource) =>
             manager.create(PlatformFeeConfiguration, {
               provider,
               feeSource,
-              ...fee,
               ...getProviderCost(provider, feeSource),
             }),
           ),
@@ -103,12 +144,12 @@ export async function seedPlatformFees(
       }
 
       missing.forEach((fee) =>
-        console.log(`  ✓ ${fee.provider} ${fee.feeSource}`),
+        console.log(`  ✓ provider cost ${fee.provider} ${fee.feeSource}`),
       );
       console.log(
-        `Platform fees seeded: ${missing.length} created, ${
-          providers.length * Object.keys(feeBySource).length - missing.length
-        } already present`,
+        `Fees seeded: ${merchantCreated} merchant prices, ${missing.length} provider costs created, ${
+          providers.length * feeSources.length - missing.length
+        } provider costs already present`,
       );
     });
   } finally {

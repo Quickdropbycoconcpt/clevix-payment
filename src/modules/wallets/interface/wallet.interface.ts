@@ -46,3 +46,16 @@ export type DebitWallet = {
   providerReference?: string | null;
   metadata?: Record<string, unknown>;
 };
+
+export type BillDebitInput = {
+  businessId: string;
+  environment: string;
+  currency: string;
+  provider: string;
+  reference: string;
+  merchantReference: string;
+  narration: string;
+  faceAmount: bigint;
+  merchantAmount: bigint;
+  providerCost: bigint;
+};

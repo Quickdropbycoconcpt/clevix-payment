@@ -20,6 +20,7 @@
     "seed": "ts-node -r tsconfig-paths/register -r dotenv/config src/infrastructure/seeders/index.ts",
     "seed:permissions": "ts-node -r tsconfig-paths/register -r dotenv/config src/infrastructure/seeders/permissions.ts",
     "seed:nigeria": "ts-node -r tsconfig-paths/register -r dotenv/config src/infrastructure/seeders/nigeria.ts",
+    "seed:bills": "ts-node -r tsconfig-paths/register -r dotenv/config src/infrastructure/seeders/bills-catalog.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",

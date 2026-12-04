@@ -31,6 +31,8 @@ export const providersSeed = [
 
   { ...DOJAH, serviceType: ProviderServiceType.KYC, isActive: true },
   { ...VFD, serviceType: ProviderServiceType.KYC, isActive: false },
+
+  { ...VFD, serviceType: ProviderServiceType.BILLS_PAYMENT, isActive: true },
 ];
 
 export async function seedProviders(

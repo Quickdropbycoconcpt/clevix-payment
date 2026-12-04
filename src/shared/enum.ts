@@ -96,10 +96,12 @@ export enum WalletTransactionSource {
   REVERSAL = 'REVERSAL',
   ADJUSTMENT = 'ADJUSTMENT',
   INTERNAL_TRANSFER = 'INTERNAL_TRANSFER',
+  BILLS_PAYMENT = 'BILLS_PAYMENT',
 }
 
 export enum ProviderServiceType {
   TRANSFER = 'TRANSFER',
+  BILLS_PAYMENT = 'BILLS_PAYMENT',
   VIRTUAL_ACCOUNT = 'VIRTUAL_ACCOUNT',
   CARD = 'CARD',
   POS = 'POS',
@@ -108,6 +110,7 @@ export enum ProviderServiceType {
 
 export enum JobQueueList {
   MONEY_TRANSFER_PROCESSOR = 'CLEVIX_PAYMENT_MONEY_TRANSFER_PROCESSOR',
+  BILLS_PAYMENT_PROCESSOR = 'CLEVIX_PAYMENT_BILLS_PAYMENT_PROCESSOR',
 }
 
 export enum WebhookAuthType {
@@ -164,4 +167,19 @@ export enum TokenNotificationType {
   EMAIL = 'EMAIL',
   SMS = 'SMS',
   BOTH = 'BOTH',
+}
+
+export enum BillCategory {
+  AIRTIME = 'AIRTIME',
+  DATA = 'DATA',
+  ELECTRICITY = 'ELECTRICITY',
+  CABLE_TV = 'CABLE_TV',
+  INTERNET = 'INTERNET',
+  BETTING = 'BETTING',
+  EDUCATION = 'EDUCATION',
+}
+
+export enum FeeType {
+  FEE = 'FEE',
+  DISCOUNT = 'DISCOUNT',
 }

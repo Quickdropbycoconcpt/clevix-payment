@@ -1,0 +1,582 @@
+import { DataSource, EntityManager, IsNull, Not } from 'typeorm';
+import AppDataSource from '../database/typeorm.data-source';
+import { Billers } from '../../modules/Api/bills-payment/entity/billers.entity';
+import { ProviderBillers } from '../../modules/Api/bills-payment/entity/provider-billers.entity';
+import { BillsProvider } from '../../modules/Api/bills-payment/types/bills-provider';
+import { PlatformFeeConfiguration } from '../../modules/fees-configuration/entity/platformFee_config.entity';
+import { MerchantPricing } from '../../modules/fees-configuration/entity/merchant_pricing.entity';
+import {
+  BillCategory,
+  FeeType,
+  RequestEnvironment,
+  TransactionSource,
+} from '../../shared/enum';
+
+type ProviderLink = {
+  providerCode: string;
+  itemCode?: string;
+};
+
+type CatalogBiller = {
+  code: string;
+  name: string;
+  category: BillCategory;
+  hasPlans?: boolean;
+  requiresValidation?: boolean;
+  requiresPhoneNumber?: boolean;
+  minAmount?: string | null;
+  maxAmount?: string | null;
+  isActive?: boolean;
+  links: Partial<
+    Record<
+      BillsProvider,
+      Partial<Record<RequestEnvironment, ProviderLink | null>>
+    >
+  >;
+};
+
+type ProviderCost = {
+  useFlatFee: boolean;
+  providerFeeType: FeeType;
+  providerPercentageFee: number;
+  providerPercentageFeeCap: number;
+  providerflatFee: number;
+};
+
+type MerchantPrice = {
+  feeType: FeeType;
+  useFlatFee: boolean;
+  flatFee: number;
+  percentageFee: number;
+  percentageFeeCap: number;
+};
+
+const allEnvironments = (
+  link: ProviderLink | null,
+): Record<RequestEnvironment, ProviderLink | null> => ({
+  [RequestEnvironment.TEST]: link,
+  [RequestEnvironment.LIVE]: link,
+});
+
+const AIRTIME_LIMITS = { minAmount: '5000', maxAmount: '5000000' };
+const ELECTRICITY_LIMITS = { minAmount: '100000', maxAmount: '50000000' };
+
+const airtime = (
+  code: string,
+  name: string,
+  link: ProviderLink | null,
+): CatalogBiller => ({
+  code,
+  name,
+  category: BillCategory.AIRTIME,
+  ...AIRTIME_LIMITS,
+  links: { [BillsProvider.VFD]: allEnvironments(link) },
+});
+
+const data = (
+  code: string,
+  name: string,
+  link: ProviderLink | null,
+): CatalogBiller => ({
+  code,
+  name,
+  category: BillCategory.DATA,
+  hasPlans: true,
+  links: { [BillsProvider.VFD]: allEnvironments(link) },
+});
+
+const electricity = (
+  code: string,
+  name: string,
+  link: ProviderLink | null,
+): CatalogBiller => ({
+  code,
+  name,
+  category: BillCategory.ELECTRICITY,
+  requiresValidation: true,
+  ...ELECTRICITY_LIMITS,
+  links: { [BillsProvider.VFD]: allEnvironments(link) },
+});
+
+export const billsCatalog: CatalogBiller[] = [
+  airtime('mtn-airtime', 'MTN Airtime', null),
+  airtime('airtel-airtime', 'Airtel Airtime', {
+    providerCode: 'AIRTEL_NIGERIA',
+    itemCode: 'AIRTEL_VTU',
+  }),
+  airtime('glo-airtime', 'Glo Airtime', null),
+  airtime('9mobile-airtime', '9mobile Airtime', {
+    providerCode: '9MOBILE_NIGERIA',
+    itemCode: '9MOBILE_VTU',
+  }),
+
+  data('mtn-data', 'MTN Data', { providerCode: 'MTN_NIGERIA_DATA' }),
+  data('airtel-data', 'Airtel Data', { providerCode: 'AIRTEL_VBANK_DATA' }),
+  data('glo-data', 'Glo Data', { providerCode: 'GLO_VBANK_DATA' }),
+  data('9mobile-data', '9mobile Data', {
+    providerCode: '9MOBILE_NIGERIA_DATA',
+  }),
+
+  {
+    code: 'dstv',
+    name: 'DStv',
+    category: BillCategory.CABLE_TV,
+    hasPlans: true,
+    requiresValidation: true,
+    links: {
+      [BillsProvider.VFD]: allEnvironments({ providerCode: 'dstv' }),
+    },
+  },
+  {
+    code: 'showmax',
+    name: 'Showmax',
+    category: BillCategory.CABLE_TV,
+    hasPlans: true,
+    requiresPhoneNumber: true,
+    links: {
+      [BillsProvider.VFD]: allEnvironments({ providerCode: 'dstvshowmax' }),
+    },
+  },
+
+  {
+    code: 'jamb',
+    name: 'JAMB',
+    category: BillCategory.EDUCATION,
+    hasPlans: true,
+    requiresValidation: true,
+    links: {
+      [BillsProvider.VFD]: allEnvironments({ providerCode: 'JAMB_CORALPAY' }),
+    },
+  },
+
+  electricity('ikedc-prepaid', 'Ikeja Electric Prepaid', {
+    providerCode: 'IKEDC',
+    itemCode: 'IKEDC_PREPAID',
+  }),
+  electricity('ikedc-postpaid', 'Ikeja Electric Postpaid', {
+    providerCode: 'IKEDC',
+    itemCode: 'IKEDC_POSTPAID',
+  }),
+  electricity('ekedc-prepaid', 'Eko Electricity Prepaid', {
+    providerCode: 'EKEDC',
+    itemCode: 'EKEDC_PREPAID',
+  }),
+  electricity('ekedc-postpaid', 'Eko Electricity Postpaid', {
+    providerCode: 'EKEDC',
+    itemCode: 'EKEDC_POSTPAID',
+  }),
+  electricity('aedc-prepaid', 'Abuja Electricity Prepaid', {
+    providerCode: 'AEDC',
+    itemCode: 'AEDC_PREPAID',
+  }),
+  electricity('aedc-postpaid', 'Abuja Electricity Postpaid', {
+    providerCode: 'AEDC',
+    itemCode: 'AEDC_POSTPAID',
+  }),
+  electricity('kaedco-prepaid', 'Kaduna Electric Prepaid', {
+    providerCode: 'AEDC',
+    itemCode: 'KAEDCO_PREPAID',
+  }),
+  electricity('kaedco-postpaid', 'Kaduna Electric Postpaid', {
+    providerCode: 'AEDC',
+    itemCode: 'KAEDCO_POSTPAID',
+  }),
+  electricity('ibedc-prepaid', 'Ibadan Electricity Prepaid', {
+    providerCode: 'BEDC',
+    itemCode: 'IBEDC_PREPAID',
+  }),
+  electricity('ibedc-postpaid', 'Ibadan Electricity Postpaid', {
+    providerCode: 'BEDC',
+    itemCode: 'IBEDC_POSTPAID',
+  }),
+  electricity('eedc-prepaid', 'Enugu Electricity Prepaid', {
+    providerCode: 'EEDC',
+    itemCode: 'ENUGU_PREPAID',
+  }),
+  electricity('eedc-postpaid', 'Enugu Electricity Postpaid', {
+    providerCode: 'EEDC',
+    itemCode: 'ENUGU_POSTPAID',
+  }),
+  electricity('bedc-prepaid', 'Benin Electricity Prepaid', {
+    providerCode: 'BEDC',
+    itemCode: 'BEDC_PREPAID',
+  }),
+  electricity('bedc-postpaid', 'Benin Electricity Postpaid', {
+    providerCode: 'BEDC',
+    itemCode: 'BEDC_POSTPAID',
+  }),
+  electricity('jedc-prepaid', 'Jos Electricity Prepaid', {
+    providerCode: 'JEDC',
+    itemCode: 'JEDC_PREPAID',
+  }),
+  electricity('jedc-postpaid', 'Jos Electricity Postpaid', {
+    providerCode: 'JEDC',
+    itemCode: 'JEDC_POSTPAID',
+  }),
+  electricity('kedco-prepaid', 'Kano Electricity Prepaid', {
+    providerCode: 'KEDCO',
+    itemCode: 'KEDCO_PREPAID',
+  }),
+  electricity('kedco-postpaid', 'Kano Electricity Postpaid', {
+    providerCode: 'KEDCO',
+    itemCode: 'KEDCO_POSTPAID',
+  }),
+  electricity('yedc-prepaid', 'Yola Electricity Prepaid', {
+    providerCode: 'YEDC',
+    itemCode: 'YEDC_PREPAID',
+  }),
+  electricity('yedc-postpaid', 'Yola Electricity Postpaid', {
+    providerCode: 'YEDC',
+    itemCode: 'YEDC_POSTPAID',
+  }),
+];
+
+const commission = (rate: number, capNaira = 0): ProviderCost => ({
+  useFlatFee: false,
+  providerFeeType: FeeType.DISCOUNT,
+  providerPercentageFee: rate,
+  providerPercentageFeeCap: capNaira,
+  providerflatFee: 0,
+});
+
+const merchantDiscount = (rate: number, capNaira = 0): MerchantPrice => ({
+  feeType: FeeType.DISCOUNT,
+  useFlatFee: false,
+  flatFee: 0,
+  percentageFee: rate,
+  percentageFeeCap: capNaira,
+});
+
+const prepaidAndPostpaid = <T>(disco: string, price: T): Record<string, T> => ({
+  [`${disco}-prepaid`]: price,
+  [`${disco}-postpaid`]: price,
+});
+
+export const billsProviderCosts: Partial<
+  Record<BillsProvider, Record<string, ProviderCost>>
+> = {
+  [BillsProvider.VFD]: {
+    'mtn-airtime': commission(0.018),
+    'mtn-data': commission(0.018),
+    'airtel-airtime': commission(0.02),
+    'airtel-data': commission(0.02),
+    'glo-airtime': commission(0.03),
+    'glo-data': commission(0.03),
+    '9mobile-airtime': commission(0.025),
+    '9mobile-data': commission(0.025),
+
+    dstv: commission(0.01),
+    showmax: commission(0.01),
+
+    jamb: commission(0.02),
+
+    ...prepaidAndPostpaid('aedc', commission(0.01)),
+    ...prepaidAndPostpaid('ekedc', commission(0.005)),
+    ...prepaidAndPostpaid('eedc', commission(0.012)),
+    ...prepaidAndPostpaid('ibedc', commission(0.0045)),
+    ...prepaidAndPostpaid('ikedc', commission(0.005)),
+    ...prepaidAndPostpaid('jedc', commission(0.0045)),
+    ...prepaidAndPostpaid('kaedco', commission(0.006)),
+    ...prepaidAndPostpaid('kedco', commission(0.006)),
+    ...prepaidAndPostpaid('bedc', commission(0.01, 800)),
+    ...prepaidAndPostpaid('yedc', commission(0.005, 800)),
+  },
+};
+
+export const billsMerchantPricing: Record<string, MerchantPrice> = {
+  'mtn-airtime': merchantDiscount(0.018),
+  'mtn-data': merchantDiscount(0.018),
+  'airtel-airtime': merchantDiscount(0.02),
+  'airtel-data': merchantDiscount(0.02),
+  'glo-airtime': merchantDiscount(0.03),
+  'glo-data': merchantDiscount(0.03),
+  '9mobile-airtime': merchantDiscount(0.025),
+  '9mobile-data': merchantDiscount(0.025),
+
+  dstv: merchantDiscount(0.01),
+  showmax: merchantDiscount(0.01),
+
+  jamb: merchantDiscount(0.02),
+
+  ...prepaidAndPostpaid('aedc', merchantDiscount(0.01)),
+  ...prepaidAndPostpaid('ekedc', merchantDiscount(0.005)),
+  ...prepaidAndPostpaid('eedc', merchantDiscount(0.012)),
+  ...prepaidAndPostpaid('ibedc', merchantDiscount(0.0045)),
+  ...prepaidAndPostpaid('ikedc', merchantDiscount(0.005)),
+  ...prepaidAndPostpaid('jedc', merchantDiscount(0.0045)),
+  ...prepaidAndPostpaid('kaedco', merchantDiscount(0.006)),
+  ...prepaidAndPostpaid('kedco', merchantDiscount(0.006)),
+  ...prepaidAndPostpaid('bedc', merchantDiscount(0.01, 800)),
+  ...prepaidAndPostpaid('yedc', merchantDiscount(0.005, 800)),
+};
+
+type SeedCounts = {
+  billers: number;
+  linked: number;
+  skipped: string[];
+  providerCostsCreated: number;
+  providerCostsExisting: number;
+  merchantCreated: number;
+  merchantExisting: number;
+};
+
+async function upsertBillers(
+  manager: EntityManager,
+): Promise<Map<string, Billers>> {
+  const repo = manager.getRepository(Billers);
+  const existing = await repo.find({ withDeleted: true });
+  const byCode = new Map(existing.map((biller) => [biller.code, biller]));
+
+  const rows = billsCatalog.map((entry) => {
+    const row = byCode.get(entry.code) ?? repo.create({ code: entry.code });
+
+    row.name = entry.name;
+    row.category = entry.category;
+    row.hasPlans = entry.hasPlans ?? false;
+    row.requiresValidation = entry.requiresValidation ?? false;
+    row.requiresPhoneNumber = entry.requiresPhoneNumber ?? false;
+    row.minAmount = entry.minAmount ?? null;
+    row.maxAmount = entry.maxAmount ?? null;
+    row.isActive = entry.isActive ?? true;
+    row.deletedAt = null;
+
+    return row;
+  });
+
+  const saved = await repo.save(rows);
+
+  return new Map(saved.map((biller) => [biller.code, biller]));
+}
+
+async function linkBiller(
+  manager: EntityManager,
+  biller: Billers,
+  provider: string,
+  environment: string,
+  link: ProviderLink,
+): Promise<boolean> {
+  const repo = manager.getRepository(ProviderBillers);
+  const base = await repo.findOne({
+    where: {
+      provider,
+      environment,
+      providerCode: link.providerCode,
+      providerItemCode: IsNull(),
+    },
+  });
+
+  if (!base) {
+    return false;
+  }
+
+  let target = base;
+
+  if (link.itemCode) {
+    target =
+      (await repo.findOne({
+        where: {
+          provider,
+          environment,
+          providerCode: link.providerCode,
+          providerItemCode: link.itemCode,
+        },
+        withDeleted: true,
+      })) ??
+      repo.create({
+        provider,
+        environment,
+        providerCode: link.providerCode,
+        providerItemCode: link.itemCode,
+      });
+
+    target.name = `${base.name} ${link.itemCode}`;
+    target.providerCategory = base.providerCategory;
+    target.attributes = base.attributes;
+    target.convenienceFee = base.convenienceFee;
+    target.isActive = base.isActive;
+    target.deletedAt = null;
+  }
+
+  await repo.update(
+    {
+      provider,
+      environment,
+      billerId: biller.billerId,
+      ...(target.providerBillerId
+        ? { providerBillerId: Not(target.providerBillerId) }
+        : {}),
+    },
+    { billerId: null },
+  );
+
+  target.billerId = biller.billerId;
+  await repo.save(target);
+
+  return true;
+}
+
+async function linkProviderBillers(
+  manager: EntityManager,
+  billers: Map<string, Billers>,
+  counts: SeedCounts,
+): Promise<void> {
+  for (const entry of billsCatalog) {
+    const biller = billers.get(entry.code);
+
+    for (const [provider, environments] of Object.entries(entry.links)) {
+      for (const [environment, link] of Object.entries(environments ?? {})) {
+        if (!link) {
+          counts.skipped.push(
+            `${entry.code} ${provider} ${environment}: no provider mapping`,
+          );
+          continue;
+        }
+
+        const linked = await linkBiller(
+          manager,
+          biller,
+          provider,
+          environment,
+          link,
+        );
+
+        if (linked) {
+          counts.linked += 1;
+        } else {
+          counts.skipped.push(
+            `${entry.code} ${provider} ${environment}: ${link.providerCode} not synced yet`,
+          );
+        }
+      }
+    }
+  }
+}
+
+async function seedPricing(
+  manager: EntityManager,
+  billers: Map<string, Billers>,
+  counts: SeedCounts,
+): Promise<void> {
+  const feeSource = TransactionSource.BILLS_PAYMENT;
+  const providerRepo = manager.getRepository(PlatformFeeConfiguration);
+  const merchantRepo = manager.getRepository(MerchantPricing);
+
+  for (const [provider, costs] of Object.entries(billsProviderCosts)) {
+    for (const entry of billsCatalog) {
+      if (entry.links[provider as BillsProvider] && !costs?.[entry.code]) {
+        counts.skipped.push(`${entry.code} ${provider}: no provider cost`);
+      }
+    }
+
+    for (const [code, cost] of Object.entries(costs ?? {})) {
+      const biller = billers.get(code);
+
+      if (!biller) {
+        counts.skipped.push(`${code} ${provider}: cost for unknown biller`);
+        continue;
+      }
+
+      const existing = await providerRepo.findOne({
+        where: { provider, feeSource, billerId: biller.billerId },
+      });
+
+      if (existing) {
+        counts.providerCostsExisting += 1;
+        continue;
+      }
+
+      await providerRepo.save(
+        providerRepo.create({
+          provider,
+          feeSource,
+          billerId: biller.billerId,
+          billCategory: null,
+          ...cost,
+        }),
+      );
+      counts.providerCostsCreated += 1;
+    }
+  }
+
+  for (const entry of billsCatalog) {
+    if (!billsMerchantPricing[entry.code]) {
+      counts.skipped.push(`${entry.code}: no merchant price`);
+    }
+  }
+
+  for (const [code, price] of Object.entries(billsMerchantPricing)) {
+    const biller = billers.get(code);
+
+    if (!biller) {
+      counts.skipped.push(`${code}: merchant price for unknown biller`);
+      continue;
+    }
+
+    const existing = await merchantRepo.findOne({
+      where: { feeSource, billerId: biller.billerId },
+    });
+
+    if (existing) {
+      counts.merchantExisting += 1;
+      continue;
+    }
+
+    await merchantRepo.save(
+      merchantRepo.create({
+        feeSource,
+        billerId: biller.billerId,
+        billCategory: null,
+        ...price,
+      }),
+    );
+    counts.merchantCreated += 1;
+  }
+}
+
+export async function seedBillsCatalog(
+  dataSource: DataSource = AppDataSource,
+): Promise<void> {
+  const shouldDestroyDataSource = !dataSource.isInitialized;
+
+  if (!dataSource.isInitialized) {
+    await dataSource.initialize();
+  }
+
+  try {
+    console.log('Seeding bills catalog...');
+
+    const counts: SeedCounts = {
+      billers: 0,
+      linked: 0,
+      skipped: [],
+      providerCostsCreated: 0,
+      providerCostsExisting: 0,
+      merchantCreated: 0,
+      merchantExisting: 0,
+    };
+
+    await dataSource.transaction(async (manager) => {
+      const billers = await upsertBillers(manager);
+      counts.billers = billers.size;
+
+      await linkProviderBillers(manager, billers, counts);
+      await seedPricing(manager, billers, counts);
+    });
+
+    counts.skipped.forEach((reason) => console.log(`  - skipped ${reason}`));
+    console.log(
+      `Bills catalog seeded: ${counts.billers} billers, ${counts.linked} provider links, ${counts.skipped.length} skipped, provider costs ${counts.providerCostsCreated} created / ${counts.providerCostsExisting} already present, merchant prices ${counts.merchantCreated} created / ${counts.merchantExisting} already present`,
+    );
+  } finally {
+    if (shouldDestroyDataSource) {
+      await dataSource.destroy();
+    }
+  }
+}
+
+if (require.main === module) {
+  seedBillsCatalog().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

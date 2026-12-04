@@ -21,6 +21,7 @@ import {
   dobNormalize,
   providerError,
   providerResponseError,
+  serviceConfigurationError,
 } from 'src/shared/utils';
 import * as crypto from 'node:crypto';
 import { TransferQueJobData } from 'src/modules/Api/transfers/job/transfer-queue-job';
@@ -43,6 +44,16 @@ import {
   CardOtpResponse,
 } from 'src/modules/Api/collection/card/interface/card.interface';
 import { ErrorCode } from 'src/shared/exceptions/error-codes';
+import {
+  VfdBillCustomerValidation,
+  VfdBiller,
+  VfdBillerCategory,
+  VfdBillerItem,
+  VfdBillerItemsQuery,
+  VfdBillsResponse,
+  VfdBillTransactionStatus,
+  VfdPayBillInput,
+} from './vfd-bills.types';
 
 type VfdCreateVirtualAccountResponse = {
   accountNumber: string;
@@ -321,12 +332,195 @@ export class VfdClient {
     }
   }
 
+  async billerCategories(environment: string): Promise<VfdBillerCategory[]> {
+    const body = await this.billsGet<VfdBillerCategory[]>(
+      environment,
+      '/billercategory',
+      'billerCategories',
+    );
+
+    return body.data ?? [];
+  }
+
+  async billerList(
+    environment: string,
+    categoryName?: string,
+  ): Promise<VfdBiller[]> {
+    const query = new URLSearchParams();
+    if (categoryName) query.append('categoryName', categoryName);
+
+    const body = await this.billsGet<VfdBiller[]>(
+      environment,
+      `/billerlist?${query.toString()}`,
+      'billerList',
+    );
+
+    return body.data ?? [];
+  }
+
+  async billerItems(
+    environment: string,
+    input: VfdBillerItemsQuery,
+  ): Promise<VfdBillerItem[]> {
+    const query = new URLSearchParams({
+      billerId: input.billerId,
+      divisionId: input.divisionId,
+      productId: input.productId,
+    });
+
+    const body = await this.billsGet<{ paymentitems?: VfdBillerItem[] }>(
+      environment,
+      `/billerItems?${query.toString()}`,
+      'billerItems',
+    );
+
+    return body.data?.paymentitems ?? [];
+  }
+
+  async validateBillCustomer(
+    environment: string,
+    input: VfdBillCustomerValidation,
+  ): Promise<VfdBillsResponse<unknown>> {
+    const query = new URLSearchParams({
+      divisionId: input.divisionId,
+      paymentItem: input.paymentItem,
+      customerId: input.customerId,
+      billerId: input.billerId,
+    });
+
+    return this.billsRequest<unknown>(
+      environment,
+      'get',
+      `/customervalidate?${query.toString()}`,
+      undefined,
+      'validateBillCustomer',
+      { returnErrorBody: true },
+    );
+  }
+
+  async payBill(
+    environment: string,
+    input: VfdPayBillInput,
+  ): Promise<VfdBillsResponse<{ reference?: string }>> {
+    const payload = {
+      customerId: input.customerId,
+      amount: String(MoneyValueConverter.fromKoboToNaira(input.amount)),
+      division: input.division,
+      paymentItem: input.paymentItem,
+      productId: input.productId,
+      billerId: input.billerId,
+      reference: input.reference,
+      ...(input.phoneNumber ? { phoneNumber: input.phoneNumber } : {}),
+    };
+
+    return this.billsRequest<{ reference?: string }>(
+      environment,
+      'post',
+      '/pay',
+      payload,
+      'payBill',
+    );
+  }
+
+  async billTransactionStatus(
+    environment: string,
+    reference: string,
+  ): Promise<VfdBillsResponse<VfdBillTransactionStatus>> {
+    const query = new URLSearchParams({ transactionId: reference });
+
+    return this.billsRequest<VfdBillTransactionStatus>(
+      environment,
+      'get',
+      `/transactionStatus?${query.toString()}`,
+      undefined,
+      'billTransactionStatus',
+      { returnErrorBody: true },
+    );
+  }
+
+  private async billsGet<T>(
+    environment: string,
+    path: string,
+    operation: string,
+  ): Promise<VfdBillsResponse<T>> {
+    const body = await this.billsRequest<T>(
+      environment,
+      'get',
+      path,
+      undefined,
+      operation,
+    );
+
+    if (body.status !== '00') {
+      throw providerResponseError(
+        CollectionProvider.VFD,
+        operation,
+        body,
+        ErrorCode.SERVICE_ERROR,
+      );
+    }
+
+    return body;
+  }
+
+  private async billsRequest<T>(
+    environment: string,
+    method: 'get' | 'post',
+    path: string,
+    payload: unknown,
+    operation: string,
+    options: { returnErrorBody?: boolean } = {},
+  ): Promise<VfdBillsResponse<T>> {
+    const { billsUrl } = this.credentialPicker(environment);
+
+    if (!billsUrl) {
+      throw serviceConfigurationError(
+        `VFD bills URL is not configured for ${environment}`,
+      );
+    }
+
+    try {
+      const response = await this.withTokenRetry(environment, (token) =>
+        firstValueFrom(
+          method === 'get'
+            ? this.httpService.get<VfdBillsResponse<T>>(
+                `${billsUrl}${path}`,
+                axiosConfig(environment, token),
+              )
+            : this.httpService.post<VfdBillsResponse<T>>(
+                `${billsUrl}${path}`,
+                payload,
+                axiosConfig(environment, token),
+              ),
+        ),
+      );
+
+      return response.data;
+    } catch (error: unknown) {
+      const errorBody = isAxiosError<VfdBillsResponse<T>>(error)
+        ? error.response?.data
+        : undefined;
+
+      if (options.returnErrorBody && typeof errorBody?.status === 'string') {
+        return errorBody;
+      }
+
+      throw providerError(
+        CollectionProvider.VFD,
+        operation,
+        error,
+        ErrorCode.SERVICE_ERROR,
+      );
+    }
+  }
+
   private credentialPicker(environment: string): {
     walletUrl: string;
     authUrl: string;
     consumerKey: string;
     lux_url: string;
     kycUrl: string;
+    billsUrl: string;
     consumerSecret: string;
     pos_auth_username: string;
     pos_auth_password: string;
@@ -351,6 +545,11 @@ export class VfdClient {
       environment == RequestEnvironment.TEST
         ? process.env.VFD_DEV_KYC_URL
         : process.env.VFD_LIVE_KYC_URL;
+
+    const billsUrl =
+      environment == RequestEnvironment.TEST
+        ? process.env.VFD_DEV_BILLS_URL
+        : process.env.VFD_LIVE_BILLS_URL;
 
     const pos_auth_username =
       environment == RequestEnvironment.TEST
@@ -384,6 +583,7 @@ export class VfdClient {
       authUrl,
       lux_url,
       kycUrl,
+      billsUrl,
       pos_auth_password,
       pos_auth_username,
       card_url,

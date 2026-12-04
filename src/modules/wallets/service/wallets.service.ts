@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
+  BillDebitInput,
   CreateWalletInterface,
   CreditWallet,
   DebitWallet,
@@ -845,6 +846,333 @@ export class WalletService {
             memo: 'Reversal of provider payout fee',
           },
         ],
+      },
+      entityManager,
+    );
+  }
+
+  async debitWalletForBill(
+    input: BillDebitInput,
+    entityManager: EntityManager,
+  ): Promise<WalletTransactions> {
+    const { businessId, environment, currency, merchantAmount } = input;
+
+    if (
+      input.faceAmount <= 0n ||
+      merchantAmount <= 0n ||
+      input.providerCost <= 0n
+    ) {
+      throw new BadRequestException('Invalid bill payment amount');
+    }
+
+    const wallet = await this.findOrCreateWallet(
+      { currency, businessId },
+      { environment, businessId, userId: '' },
+      entityManager,
+      { lock: true },
+    );
+
+    if (!wallet) {
+      throw new BadRequestException('Wallet not found');
+    }
+
+    const availableBalanceBefore = BigInt(wallet.balance);
+    const debited = await entityManager
+      .createQueryBuilder()
+      .update(Wallets)
+      .set({ balance: () => 'balance - :amount' })
+      .where('walletId = :walletId', { walletId: wallet.walletId })
+      .andWhere('balance >= :amount')
+      .setParameter('amount', merchantAmount.toString())
+      .execute();
+
+    if (debited.affected !== 1) {
+      throw new BadRequestException('Your balance is currently low');
+    }
+
+    await this.postBillLedger(
+      {
+        reference: input.reference,
+        businessId,
+        environment,
+        currency,
+        provider: input.provider,
+        merchantAmount,
+        providerCost: input.providerCost,
+      },
+      false,
+      entityManager,
+    );
+
+    const walletTransactionRepo =
+      entityManager.getRepository(WalletTransactions);
+
+    return walletTransactionRepo.save(
+      walletTransactionRepo.create({
+        businessId,
+        environment,
+        walletId: wallet.walletId,
+        reference: input.reference,
+        providerReference: null,
+        provider: input.provider,
+        transactionType: WalletTransactionType.DEBIT,
+        amount: merchantAmount.toString(),
+        principalAmount: input.faceAmount.toString(),
+        merchantFee: (merchantAmount - input.faceAmount).toString(),
+        providerFee: null,
+        providerCost: input.providerCost.toString(),
+        availableBalanceBefore: availableBalanceBefore.toString(),
+        availableBalanceAfter: (
+          availableBalanceBefore - merchantAmount
+        ).toString(),
+        currency,
+        narration: input.narration,
+        message: null,
+        status: WalletTransactionStatus.PENDING,
+        source: WalletTransactionSource.BILLS_PAYMENT,
+        sourceId: null,
+        idempotencyKey: `bill-debit:${businessId}:${environment}:${input.merchantReference}`,
+        metadata: { merchantReference: input.merchantReference },
+      }),
+    );
+  }
+
+  async failAndReverseBillPayment(
+    walletTransactionId: string,
+    expectedStatus: WalletTransactionStatus,
+    failure: Pick<WalletTransactions, 'message' | 'statusCheckAttempts'>,
+  ): Promise<WalletTransactions | null> {
+    return this.walletRepo.manager.transaction(async (entityManager) => {
+      const walletTransactionRepo =
+        entityManager.getRepository(WalletTransactions);
+      const debit = await walletTransactionRepo.findOne({
+        where: {
+          walletTransactionId,
+          source: WalletTransactionSource.BILLS_PAYMENT,
+          transactionType: WalletTransactionType.DEBIT,
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (debit?.status !== expectedStatus) {
+        return null;
+      }
+
+      const wallet = await entityManager.getRepository(Wallets).findOne({
+        where: { walletId: debit.walletId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (!wallet) {
+        throw new BadRequestException('Wallet not found');
+      }
+
+      if (
+        debit.principalAmount === null ||
+        debit.merchantFee === null ||
+        debit.providerCost === null
+      ) {
+        throw new BadRequestException(
+          `Bill debit ${debit.reference} has no amount breakdown; refund needs manual review`,
+        );
+      }
+
+      const refundAmount = BigInt(debit.amount);
+      const providerCost = BigInt(debit.providerCost);
+
+      if (
+        refundAmount <= 0n ||
+        providerCost <= 0n ||
+        BigInt(debit.principalAmount) + BigInt(debit.merchantFee) !==
+          refundAmount
+      ) {
+        throw new BadRequestException(
+          `Bill debit ${debit.reference} has inconsistent amounts; refund needs manual review`,
+        );
+      }
+
+      const reversed = await walletTransactionRepo.update(
+        {
+          walletTransactionId: debit.walletTransactionId,
+          status: expectedStatus,
+        },
+        {
+          status: WalletTransactionStatus.REVERSED,
+          message: failure.message,
+          statusCheckAttempts: failure.statusCheckAttempts,
+          nextStatusCheckAt: null,
+        },
+      );
+
+      if (reversed.affected !== 1) {
+        return null;
+      }
+
+      await this.postBillLedger(
+        {
+          reference: `${debit.reference}-REFUND`,
+          businessId: debit.businessId,
+          environment: debit.environment,
+          currency: debit.currency,
+          provider: debit.provider ?? '',
+          merchantAmount: refundAmount,
+          providerCost,
+        },
+        true,
+        entityManager,
+      );
+
+      const availableBalanceBefore = BigInt(wallet.balance);
+
+      await this.creditSpendableWalletBalance(
+        wallet.walletId,
+        refundAmount,
+        entityManager,
+      );
+
+      return walletTransactionRepo.save(
+        walletTransactionRepo.create({
+          businessId: debit.businessId,
+          environment: debit.environment,
+          walletId: wallet.walletId,
+          reference: `${debit.reference}-REFUND`,
+          providerReference: debit.providerReference,
+          provider: debit.provider,
+          transactionType: WalletTransactionType.CREDIT,
+          amount: refundAmount.toString(),
+          principalAmount: debit.principalAmount,
+          merchantFee: debit.merchantFee,
+          providerFee: null,
+          providerCost: debit.providerCost,
+          availableBalanceBefore: availableBalanceBefore.toString(),
+          availableBalanceAfter: (
+            availableBalanceBefore + refundAmount
+          ).toString(),
+          currency: debit.currency,
+          narration: `Refund for failed bill payment ${debit.reference}`,
+          message: failure.message,
+          status: WalletTransactionStatus.COMPLETED,
+          source: WalletTransactionSource.REVERSAL,
+          sourceId: debit.walletTransactionId,
+          idempotencyKey: `wallet-refund:${debit.businessId}:${debit.reference}`,
+          metadata: {
+            ...debit.metadata,
+            reversedWalletTransactionId: debit.walletTransactionId,
+          },
+        }),
+      );
+    });
+  }
+
+  private async postBillLedger(
+    input: {
+      reference: string;
+      businessId: string;
+      environment: string;
+      currency: string;
+      provider: string;
+      merchantAmount: bigint;
+      providerCost: bigint;
+    },
+    reverse: boolean,
+    entityManager: EntityManager,
+  ) {
+    const { businessId, environment, currency, provider } = input;
+    const scope = { currency, environment };
+    const businessLedger = await this.ledgerService.findOrCreateLedgerAccount(
+      {
+        ownerId: businessId,
+        ownerType: LedgerAccountOwnerType.BUSINESS,
+        accountType: LedgerAccountType.CUSTOMER_CASH,
+        ...scope,
+      },
+      entityManager,
+    );
+    const providerLedger = await this.ledgerService.findOrCreateLedgerAccount(
+      {
+        ownerId: provider,
+        ownerType: LedgerAccountOwnerType.PROVIDER,
+        accountType: LedgerAccountType.PROVIDER_SETTLEMENT,
+        ...scope,
+      },
+      entityManager,
+    );
+    const revenueLedger = await this.ledgerService.findOrCreateLedgerAccount(
+      {
+        ownerId: 'clevix-revenue',
+        ownerType: LedgerAccountOwnerType.SYSTEM,
+        accountType: LedgerAccountType.FEES_REVENUE,
+        ...scope,
+      },
+      entityManager,
+    );
+    const expenseLedger = await this.ledgerService.findOrCreateLedgerAccount(
+      {
+        ownerId: `${provider}-fee`,
+        ownerType: LedgerAccountOwnerType.PROVIDER,
+        accountType: LedgerAccountType.PROVIDER_FEE_EXPENSE,
+        ...scope,
+      },
+      entityManager,
+    );
+
+    const { merchantAmount, providerCost } = input;
+    const margin = merchantAmount - providerCost;
+    const debit = reverse
+      ? LedgerEntryDirection.CREDIT
+      : LedgerEntryDirection.DEBIT;
+    const credit = reverse
+      ? LedgerEntryDirection.DEBIT
+      : LedgerEntryDirection.CREDIT;
+    const entries = [
+      {
+        ledgerAccountId: businessLedger.ledgerAccountId,
+        direction: debit,
+        amount: merchantAmount.toString(),
+        memo: reverse
+          ? 'Refund of failed bill payment to merchant wallet'
+          : 'Bill payment from merchant wallet',
+      },
+      {
+        ledgerAccountId: providerLedger.ledgerAccountId,
+        direction: credit,
+        amount: providerCost.toString(),
+        memo: reverse
+          ? 'Reversal of bill provider settlement payable'
+          : 'Bill provider settlement payable',
+      },
+      {
+        ledgerAccountId: revenueLedger.ledgerAccountId,
+        direction: credit,
+        amount: (margin > 0n ? margin : 0n).toString(),
+        memo: reverse
+          ? 'Reversal of bill payment margin'
+          : 'Bill payment margin',
+      },
+      {
+        ledgerAccountId: expenseLedger.ledgerAccountId,
+        direction: debit,
+        amount: (margin < 0n ? -margin : 0n).toString(),
+        memo: reverse
+          ? 'Reversal of bill payment shortfall'
+          : 'Bill payment shortfall',
+      },
+    ];
+
+    await this.ledgerService.ledgerPosting(
+      {
+        reference: input.reference,
+        environment,
+        businessId,
+        transactionType: reverse
+          ? WalletTransactionSource.REVERSAL
+          : WalletTransactionSource.BILLS_PAYMENT,
+        amount: (merchantAmount > providerCost
+          ? merchantAmount
+          : providerCost
+        ).toString(),
+        currency,
+        entries,
       },
       entityManager,
     );

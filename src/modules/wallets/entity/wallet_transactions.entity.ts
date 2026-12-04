@@ -61,6 +61,9 @@ export class WalletTransactions extends BaseEntity {
   @Column({ type: 'bigint', nullable: true })
   providerFee: string | null;
 
+  @Column({ type: 'bigint', nullable: true })
+  providerCost: string | null;
+
   @Column({ type: 'bigint' })
   availableBalanceBefore: string;
 

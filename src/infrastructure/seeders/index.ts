@@ -5,6 +5,7 @@ import { seedPermissions } from './permissions';
 import { seedPlatformMandatoryFields } from './platform-mandatory-fields';
 import { seedProviders } from './providers';
 import { seedPlatformFees } from './platform-fees';
+import { seedBillsCatalog } from './bills-catalog';
 
 type Seeder = {
   name: string;
@@ -31,6 +32,10 @@ const seeders: Seeder[] = [
   {
     name: 'Platform fee configuration',
     run: seedPlatformFees,
+  },
+  {
+    name: 'Bills catalog',
+    run: seedBillsCatalog,
   },
 ];
 
