@@ -1054,7 +1054,6 @@ export class VfdClient {
       body.environment,
       query,
     );
-    console.log(recieverDetails);
     const { accountNo, client, clientId, accountId } = response;
     const accountConcat = `${accountNo}${body.accountNumber}`;
     const signature = crypto
@@ -1150,7 +1149,6 @@ export class VfdClient {
           ),
         ),
       );
-      console.log(response.data);
       return response.data;
     } catch (error: any) {
       throw providerError(
