@@ -1054,6 +1054,7 @@ export class VfdClient {
       body.environment,
       query,
     );
+    console.log(recieverDetails);
     const { accountNo, client, clientId, accountId } = response;
     const accountConcat = `${accountNo}${body.accountNumber}`;
     const signature = crypto
