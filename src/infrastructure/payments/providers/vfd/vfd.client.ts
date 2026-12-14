@@ -78,7 +78,7 @@ export class VfdClient {
   private readonly logger = new Logger(VfdClient.name);
   private readonly AUTH_CACHE_KEY = 'vfd_access_token';
   private readonly ACCOUNT_CREATION_TIMEOUT = 60000;
-  private readonly VFD_FAILED_TRANSFER_CODES = ['98', '99', '02'];
+  private readonly VFD_FAILED_TRANSFER_CODES = ['98', '99', '02', '51'];
   private readonly VFD_PENDING_TRANSFER_CODES = [
     '01',
     '09',
