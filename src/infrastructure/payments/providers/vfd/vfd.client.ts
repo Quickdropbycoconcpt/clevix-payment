@@ -992,7 +992,7 @@ export class VfdClient {
       const { authUrl, consumerKey, consumerSecret } = credentials;
       const response = await firstValueFrom(
         this.httpService.post(
-          `${authUrl}/wallet2/token`,
+          `${authUrl}/baasauth/token`,
           {
             consumerSecret,
             consumerKey,

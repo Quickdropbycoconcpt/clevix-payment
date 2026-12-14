@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
 import { In, Repository } from 'typeorm';
+import { RedisConfig } from 'src/infrastructure/redis/redis.config';
 import { TransferAdapterFactory } from 'src/modules/Api/transfers/adapters/transfer.adapter.factory';
 import { StaticWalletAccounts } from 'src/modules/Api/collection/virtual-accounts/entity/wallet_account.entity';
 import { RequestEnvironment, TransactionStatus } from 'src/shared/enum';
-import { generateRrn, toIntegerAmountBigInt } from 'src/shared/utils';
+import { toIntegerAmountBigInt } from 'src/shared/utils';
 import {
   CorporateAccountSweep,
   StaticAccountSweep,
@@ -38,9 +40,17 @@ type ExecuteSweepInput = {
   toBankCode: string;
 };
 
+const STATIC_SWEEP_LOCK_KEY = 'lock:sweeps:static-balances';
+const STATIC_SWEEP_LOCK_TTL_MS = 30 * 60_000;
+const STATIC_SWEEP_CONCURRENCY = 5;
+const STATIC_SWEEP_FULL_BALANCE_MAX_KOBO = 100_000n;
+const STATIC_SWEEP_PARTIAL_BALANCE_MIN_KOBO = 1_000_000n;
+const STATIC_SWEEP_PARTIAL_AMOUNT_KOBO = 900_000n;
+
 @Injectable()
 export class InternalPaymentSweepService {
   private readonly logger = new Logger(InternalPaymentSweepService.name);
+  private readonly redis = new RedisConfig();
 
   constructor(
     private readonly transferAdapterFactory: TransferAdapterFactory,
@@ -114,52 +124,99 @@ export class InternalPaymentSweepService {
     });
   }
 
-  @Cron(CronExpression.EVERY_10_SECONDS)
-  async VFDLUXSWEEP() {
-    const subAccountNumber = process.env.VFD_LUX;
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async sweepStaticBalances() {
+    try {
+      await this.redis.withLock(
+        STATIC_SWEEP_LOCK_KEY,
+        STATIC_SWEEP_LOCK_TTL_MS,
+        async () => {
+          const queue = await this.staticAccountRepo.find({
+            where: { provider: 'vfd', environment: RequestEnvironment.LIVE },
+          });
 
-    if (!subAccountNumber) {
-      throw serviceConfigurationError('VFD_LUX must be configured');
-    }
+          const worker = async (): Promise<void> => {
+            const account = queue.shift();
 
-    const subAccount =
-      await this.getCorporateAccountByAccountNumber(subAccountNumber);
+            if (!account) {
+              return;
+            }
 
-    const inFlightSweep = await this.sweepTransactionRepo.findOne({
-      where: {
-        fromAccount: subAccount.accountNumber,
-        status: In([TransactionStatus.INITIATED, TransactionStatus.PROCESSING]),
-      },
-    });
+            await this.sweepStaticBalance(account);
 
-    if (inFlightSweep) {
-      this.logger.log(
-        `Skipping VFD LUX sweep: reference=${inFlightSweep.reference} still in flight`,
+            return worker();
+          };
+
+          await Promise.all(
+            Array.from({ length: STATIC_SWEEP_CONCURRENCY }, () => worker()),
+          );
+        },
       );
-      return null;
+    } catch (error) {
+      this.logger.error(
+        'Failed to sweep static account balances',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  private async sweepStaticBalance(account: StaticWalletAccounts) {
+    try {
+      const { balance } = await this.transferAdapterFactory
+        .getTransferdapter(account.provider)
+        .accountBalanceEnquiry({
+          environment: account.environment,
+          accountNumber: account.accountNumber,
+        });
+
+      const amount = this.staticSweepAmount(BigInt(balance));
+
+      if (amount <= 0n) {
+        return;
+      }
+
+      const inFlightSweep = await this.sweepTransactionRepo.findOne({
+        where: {
+          fromAccount: account.accountNumber,
+          status: In([
+            TransactionStatus.INITIATED,
+            TransactionStatus.PROCESSING,
+          ]),
+        },
+      });
+
+      if (inFlightSweep) {
+        this.logger.log(
+          `Skipping static sweep account=${account.accountNumber}: reference=${inFlightSweep.reference} still in flight`,
+        );
+        return;
+      }
+
+      await this.sweepStaticToCorporate({
+        type: SweepType.DEPOSIT,
+        staticAccountNumber: account.accountNumber,
+        amount: amount.toString(),
+        reference: `STATIC-${randomUUID()}`,
+      });
+    } catch (error) {
+      this.logger.error(
+        `Static sweep failed account=${account.accountNumber}: ${
+          error instanceof Error ? error.message : JSON.stringify(error)
+        }`,
+      );
+    }
+  }
+
+  private staticSweepAmount(balance: bigint): bigint {
+    if (balance <= STATIC_SWEEP_FULL_BALANCE_MAX_KOBO) {
+      return balance;
     }
 
-    const adapter = this.transferAdapterFactory.getTransferdapter(
-      subAccount.provider,
-    );
-    const { balance } = await adapter.accountBalanceEnquiry({
-      environment: RequestEnvironment.LIVE,
-      accountNumber: subAccount.accountNumber,
-    });
-
-    if (BigInt(balance) <= 0n) {
-      this.logger.log('Skipping VFD LUX sweep: balance is zero');
-      return null;
+    if (balance >= STATIC_SWEEP_PARTIAL_BALANCE_MIN_KOBO) {
+      return STATIC_SWEEP_PARTIAL_AMOUNT_KOBO;
     }
 
-    return this.sweepSubCorporateToCorporate({
-      type: SweepType.DEPOSIT,
-      subAccountNumber,
-      mainCorporateAccount: this.mainCorporateAccount,
-      environment: RequestEnvironment.LIVE,
-      amount: '5000000',
-      reference: `VFDLUX-${generateRrn()}`,
-    });
+    return 0n;
   }
 
   @Cron('*/3 * * * *')
@@ -347,20 +404,6 @@ export class InternalPaymentSweepService {
     if (!corporateAccount) {
       throw serviceConfigurationError(
         `No default internal corporate account configured for ${provider}`,
-      );
-    }
-
-    return corporateAccount;
-  }
-
-  private async getCorporateAccountByAccountNumber(accountNumber: string) {
-    const corporateAccount = await this.internalAccountRepo.findOne({
-      where: { accountNumber },
-    });
-
-    if (!corporateAccount) {
-      throw new NotFoundException(
-        `No default internal corporate account configured `,
       );
     }
 
