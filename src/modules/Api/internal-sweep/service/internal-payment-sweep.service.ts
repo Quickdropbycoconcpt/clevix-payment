@@ -168,7 +168,6 @@ export class InternalPaymentSweepService {
       .getTransferdapter(vfdAccount.provider)
       .accountBalanceEnquiry({
         environment: RequestEnvironment.LIVE,
-        accountNumber: vfdAccount.accountNumber,
       });
     const amount = BigInt(balance) - VFD_TO_MONNIFY_RESERVE_KOBO;
 

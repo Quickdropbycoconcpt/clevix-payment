@@ -15,7 +15,7 @@ export type TransactionStatusQuery = {
 
 export type AccountBalanceEnquiry = {
   environment: string;
-  accountNumber: string;
+  accountNumber?: string;
 };
 
 export type AccountBalance = {
