@@ -148,6 +148,7 @@ export class InternalPaymentSweepService {
 
   async sweepFromVfdToMonnify() {
     const vfdAccount = await this.getCorporateAccount('vfd');
+    this.logger.log(`from vfd ${vfdAccount.accountNumber}`);
 
     const inFlightSweep = await this.sweepTransactionRepo.findOne({
       where: {
