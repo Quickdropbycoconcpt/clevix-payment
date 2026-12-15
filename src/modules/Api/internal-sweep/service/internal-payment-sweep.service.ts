@@ -46,6 +46,12 @@ const STATIC_SWEEP_CONCURRENCY = 5;
 const STATIC_SWEEP_FULL_BALANCE_MAX_KOBO = 100_000n;
 const STATIC_SWEEP_PARTIAL_BALANCE_MIN_KOBO = 1_000_000n;
 const STATIC_SWEEP_PARTIAL_AMOUNT_KOBO = 900_000n;
+const MONNIFY_SWEEP_ACCOUNT_NUMBER = '8223434621';
+const MONNIFY_SWEEP_BANK_CODE = '090405';
+const VFD_TO_MONNIFY_RESERVE_KOBO = 5_000_000n;
+const VFD_TO_MONNIFY_MIN_SWEEP_KOBO = 5_000_000n;
+const VFD_TO_MONNIFY_LOCK_KEY = 'lock:sweeps:vfd-to-monnify';
+const VFD_TO_MONNIFY_LOCK_TTL_MS = 5 * 60_000;
 
 @Injectable()
 export class InternalPaymentSweepService {
@@ -121,6 +127,69 @@ export class InternalPaymentSweepService {
       fromAccount: input.subAccountNumber,
       toAccount: this.mainCorporateAccount,
       toBankCode: '999999',
+    });
+  }
+
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async sweepFromVfdToMonnifyCron() {
+    try {
+      await this.redis.withLock(
+        VFD_TO_MONNIFY_LOCK_KEY,
+        VFD_TO_MONNIFY_LOCK_TTL_MS,
+        () => this.sweepFromVfdToMonnify(),
+      );
+    } catch (error) {
+      this.logger.error(
+        'Failed to sweep VFD to Monnify',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  async sweepFromVfdToMonnify() {
+    const vfdAccount = await this.getCorporateAccount('vfd');
+
+    const inFlightSweep = await this.sweepTransactionRepo.findOne({
+      where: {
+        fromAccount: vfdAccount.accountNumber,
+        status: In([TransactionStatus.INITIATED, TransactionStatus.PROCESSING]),
+      },
+    });
+
+    if (inFlightSweep) {
+      this.logger.log(
+        `Skipping VFD to Monnify sweep: reference=${inFlightSweep.reference} still in flight`,
+      );
+      return null;
+    }
+
+    const { balance } = await this.transferAdapterFactory
+      .getTransferdapter(vfdAccount.provider)
+      .accountBalanceEnquiry({
+        environment: RequestEnvironment.LIVE,
+        accountNumber: vfdAccount.accountNumber,
+      });
+    const amount = BigInt(balance) - VFD_TO_MONNIFY_RESERVE_KOBO;
+
+    if (amount < VFD_TO_MONNIFY_MIN_SWEEP_KOBO) {
+      this.logger.log(
+        `Skipping VFD to Monnify sweep: balance=${balance} is below threshold`,
+      );
+      return null;
+    }
+
+    return this.executeSweep({
+      provider: vfdAccount.provider,
+      environment: RequestEnvironment.LIVE,
+      businessId: null,
+      staticAccountId: null,
+      direction: SweepDirection.CORPORATE_TO_CORPORATE,
+      type: SweepType.DEPOSIT,
+      amount: amount.toString(),
+      reference: `MONNIFY-${randomUUID()}`,
+      fromAccount: vfdAccount.accountNumber,
+      toAccount: MONNIFY_SWEEP_ACCOUNT_NUMBER,
+      toBankCode: MONNIFY_SWEEP_BANK_CODE,
     });
   }
 
@@ -409,4 +478,6 @@ export class InternalPaymentSweepService {
 
     return corporateAccount;
   }
+
+  private sweepFromMVfdToMonnify() {}
 }
