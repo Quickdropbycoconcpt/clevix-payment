@@ -147,12 +147,14 @@ export class InternalPaymentSweepService {
   }
 
   async sweepFromVfdToMonnify() {
-    const vfdAccount = await this.getCorporateAccount('vfd');
-    this.logger.log(`from vfd ${vfdAccount.accountNumber}`);
+    const provider = 'vfd';
+    const { accountNumber, balance } = await this.transferAdapterFactory
+      .getTransferdapter(provider)
+      .accountBalanceEnquiry({ environment: RequestEnvironment.LIVE });
 
     const inFlightSweep = await this.sweepTransactionRepo.findOne({
       where: {
-        fromAccount: vfdAccount.accountNumber,
+        fromAccount: accountNumber,
         status: In([TransactionStatus.INITIATED, TransactionStatus.PROCESSING]),
       },
     });
@@ -164,11 +166,6 @@ export class InternalPaymentSweepService {
       return null;
     }
 
-    const { balance } = await this.transferAdapterFactory
-      .getTransferdapter(vfdAccount.provider)
-      .accountBalanceEnquiry({
-        environment: RequestEnvironment.LIVE,
-      });
     const amount = BigInt(balance) - VFD_TO_MONNIFY_RESERVE_KOBO;
 
     if (amount < VFD_TO_MONNIFY_MIN_SWEEP_KOBO) {
@@ -179,7 +176,7 @@ export class InternalPaymentSweepService {
     }
 
     return this.executeSweep({
-      provider: vfdAccount.provider,
+      provider,
       environment: RequestEnvironment.LIVE,
       businessId: null,
       staticAccountId: null,
@@ -187,7 +184,7 @@ export class InternalPaymentSweepService {
       type: SweepType.DEPOSIT,
       amount: amount.toString(),
       reference: `MONNIFY-${randomUUID()}`,
-      fromAccount: vfdAccount.accountNumber,
+      fromAccount: accountNumber,
       toAccount: MONNIFY_SWEEP_ACCOUNT_NUMBER,
       toBankCode: MONNIFY_SWEEP_BANK_CODE,
     });
