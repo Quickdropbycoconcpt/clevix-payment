@@ -990,6 +990,7 @@ export class VfdClient {
     try {
       const credentials = this.credentialPicker(environment);
       const { authUrl, consumerKey, consumerSecret } = credentials;
+      this.logger.log(`${authUrl}/wallet2/token`);
       const response = await firstValueFrom(
         this.httpService.post(
           `${authUrl}/wallet2/token`,
