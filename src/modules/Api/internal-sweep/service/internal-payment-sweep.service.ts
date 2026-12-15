@@ -130,7 +130,7 @@ export class InternalPaymentSweepService {
     });
   }
 
-  @Cron(CronExpression.EVERY_10_MINUTES)
+  @Cron('0 */3 * * * *')
   async sweepFromVfdToMonnifyCron() {
     try {
       await this.redis.withLock(
