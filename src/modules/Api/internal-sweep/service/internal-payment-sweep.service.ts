@@ -38,6 +38,7 @@ type ExecuteSweepInput = {
   fromAccount: string;
   toAccount: string;
   toBankCode: string;
+  useProviderDefaultSender?: boolean;
 };
 
 const STATIC_SWEEP_LOCK_KEY = 'lock:sweeps:static-balances';
@@ -187,6 +188,7 @@ export class InternalPaymentSweepService {
       fromAccount: accountNumber,
       toAccount: MONNIFY_SWEEP_ACCOUNT_NUMBER,
       toBankCode: MONNIFY_SWEEP_BANK_CODE,
+      useProviderDefaultSender: true,
     });
   }
 
@@ -385,7 +387,9 @@ export class InternalPaymentSweepService {
 
     try {
       result = await adapter.processPaypout({
-        senderAccount: input.fromAccount,
+        senderAccount: input.useProviderDefaultSender
+          ? undefined
+          : input.fromAccount,
         accountNumber: input.toAccount,
         accountName: input.toAccount,
         bankCode: input.toBankCode,
