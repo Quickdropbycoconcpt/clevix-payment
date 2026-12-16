@@ -11,6 +11,9 @@ import { KycProvider } from '../../adapters/kyc.adapter';
 import { ErrorCode } from 'src/shared/exceptions/error-codes';
 import { providerError } from 'src/shared/utils';
 
+const DOJAH_LOOKUP_TIMEOUT_MS = 20_000;
+const DOJAH_FACE_MATCH_TIMEOUT_MS = 45_000;
+
 @Injectable()
 export class DojahApiClient {
   constructor(private readonly httpService: HttpService) {}
@@ -21,6 +24,7 @@ export class DojahApiClient {
         this.httpService.get(`${this.baseUrl}/api/v1/kyc/bvn`, {
           params: { bvn },
           headers: this.headers(),
+          timeout: DOJAH_LOOKUP_TIMEOUT_MS,
         }),
       );
 
@@ -51,6 +55,7 @@ export class DojahApiClient {
         this.httpService.get(`${this.baseUrl}/api/v1/kyc/nin`, {
           params: { nin },
           headers: this.headers(),
+          timeout: DOJAH_LOOKUP_TIMEOUT_MS,
         }),
       );
 
@@ -87,7 +92,7 @@ export class DojahApiClient {
             bvn: input.bvn,
             selfie_image: input.selfieImageBase64,
           },
-          { headers: this.headers() },
+          { headers: this.headers(), timeout: DOJAH_FACE_MATCH_TIMEOUT_MS },
         ),
       );
 
