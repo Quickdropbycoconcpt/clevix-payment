@@ -77,6 +77,11 @@ export class VfdClient {
   private readonly serviceName = VfdClient.name;
   private readonly logger = new Logger(VfdClient.name);
   private readonly AUTH_CACHE_KEY = 'vfd_access_token';
+  private readonly INVALID_TOKEN_MESSAGE = 'invalid wallet token';
+  private readonly TOKEN_CACHE_TTL_SECONDS = 3500;
+  private readonly TOKEN_REFRESH_LOCK_TTL_MS = 30_000;
+  private readonly TOKEN_REFRESH_WAIT_MS = 15_000;
+  private readonly TOKEN_REFRESH_POLL_MS = 200;
   private readonly ACCOUNT_CREATION_TIMEOUT = 60000;
   private readonly VFD_FAILED_TRANSFER_CODES = ['98', '99', '02', '51'];
   private readonly VFD_PENDING_TRANSFER_CODES = [
@@ -954,45 +959,112 @@ export class VfdClient {
     }
   }
 
-  // Executes fn with a fresh token. If VFD returns 401, clears the cached
-  // token and retries once with a newly authenticated token.
   async withTokenRetry<T>(
     environment: string,
     fn: (token: string) => Promise<T>,
   ): Promise<T> {
     const token = await this.getTokenFromCache(environment);
-    try {
-      return await fn(token);
-    } catch (error: any) {
-      if (error?.response?.status === 401 || error?.response?.status == 403) {
-        await this.redis.deleteData(`${this.AUTH_CACHE_KEY}_${environment}`);
-        const freshToken = await this.vfdAuth(environment);
+    let result: T;
 
-        return fn(freshToken);
+    try {
+      result = await fn(token);
+    } catch (error: any) {
+      if (!this.isTokenError(error?.response?.status, error?.response?.data)) {
+        throw error;
       }
-      throw error;
+
+      return fn(await this.refreshToken(environment, token));
     }
+
+    if (this.isTokenError(undefined, (result as { data?: unknown })?.data)) {
+      return fn(await this.refreshToken(environment, token));
+    }
+
+    return result;
   }
 
-  private readonly getTokenFromCache = async (
-    environment: string,
-  ): Promise<string> => {
-    const cachedToken = await this.redis.retrieveData(
-      `${this.AUTH_CACHE_KEY}_${environment}`,
-    );
-    if (!cachedToken) {
-      return this.vfdAuth(environment);
+  private isTokenError(httpStatus: number | undefined, body: unknown) {
+    if (httpStatus === 401 || httpStatus === 403) {
+      return true;
     }
-    return cachedToken;
-  };
 
-  private async vfdAuth(environment: string) {
+    const message = (body as { message?: unknown } | undefined)?.message;
+
+    return (
+      typeof message === 'string' &&
+      message.trim().toLowerCase() === this.INVALID_TOKEN_MESSAGE
+    );
+  }
+
+  private async getTokenFromCache(environment: string): Promise<string> {
+    const cachedToken = await this.redis.retrieveData(
+      this.tokenCacheKey(environment),
+    );
+
+    return cachedToken ?? this.refreshToken(environment, null);
+  }
+
+  private async refreshToken(
+    environment: string,
+    staleToken: string | null,
+    deadline = Date.now() + this.TOKEN_REFRESH_WAIT_MS,
+  ): Promise<string> {
+    const cacheKey = this.tokenCacheKey(environment);
+    const cachedToken = await this.redis.retrieveData(cacheKey);
+
+    if (cachedToken && cachedToken !== staleToken) {
+      return cachedToken;
+    }
+
+    const lockKey = `lock:${cacheKey}`;
+    const lockToken = await this.redis.acquireLock(
+      lockKey,
+      this.TOKEN_REFRESH_LOCK_TTL_MS,
+    );
+
+    if (lockToken) {
+      try {
+        const currentToken = await this.redis.retrieveData(cacheKey);
+
+        if (currentToken && currentToken !== staleToken) {
+          return currentToken;
+        }
+
+        return await this.vfdAuth(environment);
+      } finally {
+        await this.redis.releaseLock(lockKey, lockToken).catch(() => undefined);
+      }
+    }
+
+    if (Date.now() >= deadline) {
+      throw providerResponseError(
+        CollectionProvider.VFD,
+        'auth',
+        { message: 'Timed out waiting for token refresh' },
+        ErrorCode.SERVICE_CONFIGURATION_ERROR,
+      );
+    }
+
+    await new Promise((resolve) =>
+      setTimeout(resolve, this.TOKEN_REFRESH_POLL_MS),
+    );
+
+    return this.refreshToken(environment, staleToken, deadline);
+  }
+
+  private tokenCacheKey(environment: string) {
+    return `${this.AUTH_CACHE_KEY}_${environment}`;
+  }
+
+  private async vfdAuth(environment: string): Promise<string> {
+    let accessToken: string | undefined;
+
     try {
       const credentials = this.credentialPicker(environment);
       const { authUrl, consumerKey, consumerSecret } = credentials;
 
       const response = await firstValueFrom(
-        this.httpService.post(
+        this.httpService.post<{ data?: { access_token?: string } }>(
           `${authUrl}/wallet2/token`,
           {
             consumerSecret,
@@ -1003,14 +1075,7 @@ export class VfdClient {
         ),
       );
 
-      if (response) {
-        this.redis.storeData(
-          `${this.AUTH_CACHE_KEY}_${environment}`,
-          response?.data?.data?.access_token,
-          3500,
-        );
-        return response?.data?.data?.access_token as string;
-      }
+      accessToken = response?.data?.data?.access_token;
     } catch (error: any) {
       throw providerError(
         CollectionProvider.VFD,
@@ -1019,6 +1084,23 @@ export class VfdClient {
         ErrorCode.SERVICE_CONFIGURATION_ERROR,
       );
     }
+
+    if (!accessToken) {
+      throw providerResponseError(
+        CollectionProvider.VFD,
+        'auth',
+        { message: 'Token response had no access_token' },
+        ErrorCode.SERVICE_CONFIGURATION_ERROR,
+      );
+    }
+
+    await this.redis.storeData(
+      this.tokenCacheKey(environment),
+      accessToken,
+      this.TOKEN_CACHE_TTL_SECONDS,
+    );
+
+    return accessToken;
   }
 
   async vfdBankList() {
