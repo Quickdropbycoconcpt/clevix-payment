@@ -170,9 +170,6 @@ export class InternalPaymentSweepService {
     const amount = BigInt(balance) - VFD_TO_MONNIFY_RESERVE_KOBO;
 
     if (amount < VFD_TO_MONNIFY_MIN_SWEEP_KOBO) {
-      this.logger.log(
-        `Skipping VFD to Monnify sweep: balance=${balance} is below threshold`,
-      );
       return null;
     }
 

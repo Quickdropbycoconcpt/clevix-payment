@@ -56,6 +56,7 @@ export type IndividualStaticAccountResponse = {
   accountNumber: string;
   middleName?: string;
   currentTier?: string;
+  providerResponse?: unknown;
 };
 
 export type CreateVirtualAccountResult = {

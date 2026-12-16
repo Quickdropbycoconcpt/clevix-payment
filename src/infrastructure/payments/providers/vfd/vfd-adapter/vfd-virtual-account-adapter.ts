@@ -51,6 +51,7 @@ export class VfdVirtualAccountProvider implements VirtualAccountAdapter {
       firstName: response.firstName ?? input.firstName,
       lastname: response.lastName ?? input.lastName,
       currentTier: response.currentTier,
+      providerResponse: response.providerResponse,
     };
   }
 

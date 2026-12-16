@@ -69,6 +69,7 @@ type IndividualStaticAccountResult = {
   lastName?: string;
   middleName?: string;
   currentTier?: string;
+  providerResponse?: unknown;
 };
 
 @Injectable()
@@ -195,6 +196,7 @@ export class VfdClient {
       middleName: response.middleName,
       accountName: response.accountName,
       bankName: 'VFD MFB',
+      providerResponse: response.providerResponse,
     };
   }
 
@@ -852,10 +854,13 @@ export class VfdClient {
         ),
       );
       if (this.isExistingClientResponse(response.data)) {
-        return await this.recoverExistingStaticAccount(
-          body.environment,
-          response.data.data.accountNo,
-        );
+        return {
+          ...(await this.recoverExistingStaticAccount(
+            body.environment,
+            response.data.data.accountNo,
+          )),
+          providerResponse: response.data,
+        };
       }
       if (response.data.status != '00') {
         throw providerResponseError(
@@ -871,14 +876,18 @@ export class VfdClient {
         middleName: response.data.data.middlename,
         currentTier: response.data.data.currentTier,
         accountNumber: response.data.data.accountNo,
+        providerResponse: response.data,
       };
     } catch (error: any) {
       const errorData = isAxiosError(error) ? error.response?.data : undefined;
       if (this.isExistingClientResponse(errorData)) {
-        return await this.recoverExistingStaticAccount(
-          body.environment,
-          errorData.data.accountNo,
-        );
+        return {
+          ...(await this.recoverExistingStaticAccount(
+            body.environment,
+            errorData.data.accountNo,
+          )),
+          providerResponse: errorData,
+        };
       }
       throw providerError(
         CollectionProvider.VFD,

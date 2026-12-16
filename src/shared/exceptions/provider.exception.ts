@@ -8,6 +8,7 @@ export type ProviderErrorContext = {
   providerCode?: string;
   providerMessage?: string;
   providerHttpStatus?: number;
+  providerResponse?: unknown;
 };
 
 export class ProviderException extends AppException {

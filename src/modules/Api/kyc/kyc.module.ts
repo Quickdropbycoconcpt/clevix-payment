@@ -8,9 +8,10 @@ import { KycController } from './controller/kyc.controllers';
 import { KycService } from './service/kyc.service';
 import { VfdClient } from 'src/infrastructure/payments/providers/vfd/vfd.client';
 import { ProvidersManagementModule } from '../providers/providers.management.module';
+import { KycVerificationLogModule } from './kyc-verification-log.module';
 
 @Module({
-  imports: [ProvidersManagementModule],
+  imports: [ProvidersManagementModule, KycVerificationLogModule],
   controllers: [KycController],
   providers: [
     KycAdapterFactory,

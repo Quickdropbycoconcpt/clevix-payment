@@ -41,6 +41,11 @@ import { CreateDynamicVirtualAccountInput } from '../interface/virtual-account.i
 import { InternalPaymentSweepService } from 'src/modules/Api/internal-sweep/service/internal-payment-sweep.service';
 import { SweepType } from 'src/modules/Api/internal-sweep/interface/sweep-transfer.interface';
 import { MoneyValueConverter } from 'src/shared/converter';
+import { KycVerificationLogService } from 'src/modules/Api/kyc/service/kyc-verification-log.service';
+import {
+  KycVerificationStatus,
+  KycVerificationType,
+} from 'src/modules/Api/kyc/entity/kyc-verification.entity';
 
 type DynamicVirtualAccountInput = CreateDynamicVirtualAccountInput & {
   transactionSource?: TransactionSource;
@@ -60,6 +65,7 @@ export class VirtualAccountsService {
     private readonly walletAcct: Repository<StaticWalletAccounts>,
     private readonly txnService: TransactionService,
     private readonly moneySweepService: InternalPaymentSweepService,
+    private readonly kycVerificationLog: KycVerificationLogService,
   ) {}
   async generateDynamicVirtualAccount(
     dto: DynamicVirtualAccountInput,
@@ -254,9 +260,36 @@ export class VirtualAccountsService {
       };
       return res;
     }
-    const res = await adapter.createIndividualStaticAccount({
+    const kycContext = {
+      businessId: scope.businessId,
       environment: scope.environment,
-      ...dto,
+      type: KycVerificationType.STATIC_ACCOUNT,
+      provider,
+      bvn: dto.bvn,
+      nin: dto.nin,
+    };
+    let created: IndividualStaticAccountResponse;
+
+    try {
+      created = await adapter.createIndividualStaticAccount({
+        environment: scope.environment,
+        ...dto,
+      });
+    } catch (error) {
+      await this.kycVerificationLog.recordFailure(kycContext, error);
+      throw error;
+    }
+
+    const { providerResponse, ...res } = created;
+
+    await this.kycVerificationLog.record({
+      ...kycContext,
+      status: KycVerificationStatus.SUCCESS,
+      reference: res.accountNumber,
+      providerResponse,
+      firstName: res.firstName,
+      lastName: res.lastname,
+      middleName: res.middleName,
     });
     /**
      * if a user already have account with a provider... by another business.

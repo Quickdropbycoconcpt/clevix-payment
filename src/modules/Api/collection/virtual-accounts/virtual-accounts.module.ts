@@ -1,3 +1,4 @@
+import { KycVerificationLogModule } from 'src/modules/Api/kyc/kyc-verification-log.module';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { VfdModule } from 'src/infrastructure/payments/providers/vfd/vfd.module';
@@ -28,6 +29,7 @@ import { InternalPaymentSwipeModule } from '../../internal-sweep/internal-sweep.
     ReconciliationModule,
     SettlementManagementModule,
     InternalPaymentSwipeModule,
+    KycVerificationLogModule,
   ],
   controllers: [VirtualAccountsController],
   providers: [

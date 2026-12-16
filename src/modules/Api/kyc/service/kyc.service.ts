@@ -12,12 +12,21 @@ import { ProviderService } from '../../providers/service/providers.service';
 import { BvnImageMatchDto } from '../dto/bvn-image-match.dto';
 import { VerifyBvnDto } from '../dto/verify-bvn.dto';
 import { VerifyNinDto } from '../dto/verify-nin.dto';
+import {
+  KycVerificationStatus,
+  KycVerificationType,
+} from '../entity/kyc-verification.entity';
+import {
+  KycVerificationContext,
+  KycVerificationLogService,
+} from './kyc-verification-log.service';
 
 @Injectable()
 export class KycService {
   constructor(
     private readonly kycAdapterFactory: KycAdapterFactory,
     private readonly providerService: ProviderService,
+    private readonly kycVerificationLog: KycVerificationLogService,
   ) {}
 
   async verifyBvn(
@@ -26,11 +35,30 @@ export class KycService {
   ): Promise<VerifyBvnResult> {
     const businessScope = getBusinessScope(scope);
     const adapter = await this.getActiveKycAdapter();
-
-    return adapter.verifyBvn({
+    const bvn = dto.bvn.trim();
+    const context: KycVerificationContext = {
       ...businessScope,
-      bvn: dto.bvn.trim(),
+      type: KycVerificationType.BVN,
+      provider: adapter.provider,
+      bvn,
+    };
+
+    const result = await this.withFailureLog(context, () =>
+      adapter.verifyBvn({ ...businessScope, bvn }),
+    );
+
+    await this.kycVerificationLog.record({
+      ...context,
+      status: KycVerificationStatus.SUCCESS,
+      providerResponse: result.raw ?? result,
+      firstName: result.firstName,
+      lastName: result.lastName,
+      middleName: result.middleName,
+      dateOfBirth: result.dateOfBirth,
+      phoneNumber: result.phoneNumber,
     });
+
+    return result;
   }
 
   async verifyNin(
@@ -39,11 +67,30 @@ export class KycService {
   ): Promise<VerifyNinResult> {
     const businessScope = getBusinessScope(scope);
     const adapter = await this.getActiveKycAdapter();
-
-    return adapter.verifyNin({
+    const nin = dto.nin.trim();
+    const context: KycVerificationContext = {
       ...businessScope,
-      nin: dto.nin.trim(),
+      type: KycVerificationType.NIN,
+      provider: adapter.provider,
+      nin,
+    };
+
+    const result = await this.withFailureLog(context, () =>
+      adapter.verifyNin({ ...businessScope, nin }),
+    );
+
+    await this.kycVerificationLog.record({
+      ...context,
+      status: KycVerificationStatus.SUCCESS,
+      providerResponse: result.raw ?? result,
+      firstName: result.firstName,
+      lastName: result.lastName,
+      middleName: result.middleName,
+      dateOfBirth: result.dateOfBirth,
+      phoneNumber: result.phoneNumber,
     });
+
+    return result;
   }
 
   async bvnImageMatch(
@@ -52,12 +99,49 @@ export class KycService {
   ): Promise<BvnImageMatchResult> {
     const businessScope = getBusinessScope(scope);
     const adapter = await this.getActiveKycAdapter();
-
-    return adapter.bvnImageMatch({
+    const bvn = dto.bvn.trim();
+    const context: KycVerificationContext = {
       ...businessScope,
-      bvn: dto.bvn.trim(),
-      base64Image: dto.base64Image,
+      type: KycVerificationType.BVN_IMAGE_MATCH,
+      provider: adapter.provider,
+      bvn,
+    };
+
+    const result = await this.withFailureLog(context, () =>
+      adapter.bvnImageMatch({
+        ...businessScope,
+        bvn,
+        base64Image: dto.base64Image,
+      }),
+    );
+
+    await this.kycVerificationLog.record({
+      ...context,
+      status: result.match
+        ? KycVerificationStatus.SUCCESS
+        : KycVerificationStatus.MISMATCH,
+      providerResponse: result,
+      firstName: result.firstName,
+      lastName: result.lastName,
+      middleName: result.middleName,
+      dateOfBirth: result.dateOfBirth,
+      phoneNumber: result.phoneNumber,
+      confidence: result.confidence,
     });
+
+    return result;
+  }
+
+  private async withFailureLog<T>(
+    context: KycVerificationContext,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await fn();
+    } catch (error) {
+      await this.kycVerificationLog.recordFailure(context, error);
+      throw error;
+    }
   }
 
   private async getActiveKycAdapter(): Promise<KycAdapter> {
