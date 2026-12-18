@@ -84,6 +84,7 @@ export class VfdClient {
   private readonly TOKEN_REFRESH_WAIT_MS = 15_000;
   private readonly TOKEN_REFRESH_POLL_MS = 200;
   private readonly ACCOUNT_CREATION_TIMEOUT = 60000;
+  private readonly VFD_PROVIDER_TIMEOUT_CODE = '06';
   private readonly VFD_FAILED_TRANSFER_CODES = ['98', '99', '02', '51'];
   private readonly VFD_PENDING_TRANSFER_CODES = [
     '01',
@@ -867,7 +868,7 @@ export class VfdClient {
           CollectionProvider.VFD,
           'createIndividualStaticAccount',
           response.data,
-          ErrorCode.ACCOUNT_CREATION_FAILED,
+          this.accountCreationErrorCode(response.data),
         );
       }
       return {
@@ -893,9 +894,17 @@ export class VfdClient {
         CollectionProvider.VFD,
         'createIndividualStaticAccount',
         error,
-        ErrorCode.ACCOUNT_CREATION_FAILED,
+        this.accountCreationErrorCode(errorData),
       );
     }
+  }
+
+  private accountCreationErrorCode(body: unknown): ErrorCode {
+    const status = (body as { status?: unknown } | undefined)?.status;
+
+    return status === this.VFD_PROVIDER_TIMEOUT_CODE
+      ? ErrorCode.SERVICE_UNAVAILABLE
+      : ErrorCode.ACCOUNT_CREATION_FAILED;
   }
 
   private async BusinessStaticAccountCreation(
@@ -944,7 +953,7 @@ export class VfdClient {
           CollectionProvider.VFD,
           'createCorporateStaticAccount',
           response.data,
-          ErrorCode.ACCOUNT_CREATION_FAILED,
+          this.accountCreationErrorCode(response.data),
         );
       }
       return {
@@ -963,7 +972,7 @@ export class VfdClient {
         CollectionProvider.VFD,
         'createCorporateStaticAccount',
         error,
-        ErrorCode.ACCOUNT_CREATION_FAILED,
+        this.accountCreationErrorCode(errorData),
       );
     }
   }
