@@ -37,6 +37,11 @@ export const providersSeed = [
   { ...VFD, serviceType: ProviderServiceType.KYC, isActive: false },
 
   { ...VFD, serviceType: ProviderServiceType.BILLS_PAYMENT, isActive: true },
+  {
+    ...MONNIFY,
+    serviceType: ProviderServiceType.BILLS_PAYMENT,
+    isActive: false,
+  },
 ];
 
 export async function insertMissingProviders(

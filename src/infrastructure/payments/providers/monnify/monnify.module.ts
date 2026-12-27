@@ -4,6 +4,7 @@ import { MonnifyTransferProvider } from './monnify-adapter/monnify-transfer-adap
 import { MonnifyVirtualAccountProvider } from './monnify-adapter/monnify-virtual-account-adapter';
 import { MonnifyCardProvider } from './monnify-adapter/monnify-card-payment.adapter';
 import { MonnifyBanksManagementAdapter } from './monnify-adapter/monnify-banks-adapter';
+import { MonnifyBillsProvider } from './monnify-adapter/monnify-bills-adapter';
 
 @Module({
   providers: [
@@ -12,6 +13,7 @@ import { MonnifyBanksManagementAdapter } from './monnify-adapter/monnify-banks-a
     MonnifyVirtualAccountProvider,
     MonnifyCardProvider,
     MonnifyBanksManagementAdapter,
+    MonnifyBillsProvider,
   ],
   exports: [
     MonnifyClient,
@@ -19,6 +21,7 @@ import { MonnifyBanksManagementAdapter } from './monnify-adapter/monnify-banks-a
     MonnifyVirtualAccountProvider,
     MonnifyCardProvider,
     MonnifyBanksManagementAdapter,
+    MonnifyBillsProvider,
   ],
 })
 export class MonnifyModule {}

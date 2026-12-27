@@ -317,6 +317,31 @@ export const billsProviderCosts: Partial<
     ...prepaidAndPostpaid('bedc', commission(0.01, 800)),
     ...prepaidAndPostpaid('yedc', commission(0.005, 800)),
   },
+  [BillsProvider.MONNIFY]: {
+    'mtn-airtime': commission(0.03),
+    'mtn-data': commission(0.03),
+    'airtel-airtime': commission(0.03),
+    'airtel-data': commission(0.03),
+    'glo-airtime': commission(0.05),
+    'glo-data': commission(0.05),
+    '9mobile-airtime': commission(0.045),
+    '9mobile-data': commission(0.045),
+
+    dstv: commission(0.01),
+
+    jamb: commission(0.015),
+
+    ...prepaidAndPostpaid('aedc', commission(0.015)),
+    ...prepaidAndPostpaid('ekedc', commission(0.01)),
+    ...prepaidAndPostpaid('eedc', commission(0.01)),
+    ...prepaidAndPostpaid('ibedc', commission(0.008)),
+    ...prepaidAndPostpaid('ikedc', commission(0.008)),
+    ...prepaidAndPostpaid('jedc', commission(0.01)),
+    ...prepaidAndPostpaid('kaedco', commission(0.015)),
+    ...prepaidAndPostpaid('kedco', commission(0.013)),
+    ...prepaidAndPostpaid('bedc', commission(0.018)),
+    ...prepaidAndPostpaid('yedc', commission(0.011)),
+  },
 };
 
 export const billsMerchantPricing: Record<string, MerchantPrice> = {

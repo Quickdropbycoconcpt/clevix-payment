@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
 import { VfdModule } from 'src/infrastructure/payments/providers/vfd/vfd.module';
+import { MonnifyModule } from 'src/infrastructure/payments/providers/monnify/monnify.module';
 import { JobQueueList } from 'src/shared/enum';
 import { WalletModule } from 'src/modules/wallets/wallets.module';
 import { FeesModule } from 'src/modules/fees-configuration/fees.module';
@@ -27,6 +28,7 @@ import { BillPaymentProcessor } from './job/bill-payment.processor';
     ]),
     BullModule.registerQueue({ name: JobQueueList.BILLS_PAYMENT_PROCESSOR }),
     VfdModule,
+    MonnifyModule,
     ProvidersManagementModule,
     WalletModule,
     FeesModule,

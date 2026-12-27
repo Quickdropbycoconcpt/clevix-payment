@@ -1,5 +1,6 @@
 export enum BillsProvider {
   VFD = 'vfd',
+  MONNIFY = 'monnify',
 }
 
 export enum BillPaymentStatusResult {

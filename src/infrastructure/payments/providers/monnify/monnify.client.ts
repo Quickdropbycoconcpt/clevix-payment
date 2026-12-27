@@ -8,6 +8,14 @@ import { CollectionProvider } from 'src/modules/Api/collection/adapters/contract
 import { AppException } from 'src/shared/exceptions/app.exception';
 import { ErrorCode } from 'src/shared/exceptions/error-codes';
 import { providerError, providerResponseError } from 'src/shared/utils';
+import {
+  MonnifyBillCustomerValidation,
+  MonnifyBiller,
+  MonnifyBillerProduct,
+  MonnifyPage,
+  MonnifyVendInput,
+  MonnifyVendResult,
+} from './monnify-bills.types';
 
 type MonnifyResponse<T> = {
   requestSuccessful: boolean;
@@ -39,6 +47,8 @@ export type MonnifyCardCharge = {
 };
 
 const REQUEST_TIMEOUT_MS = 25000;
+const BILLS_PAGE_SIZE = 100;
+const BILLS_MAX_PAGES = 100;
 const CARD_SESSION_TTL_SECONDS = 15 * 60;
 
 @Injectable()
@@ -300,6 +310,109 @@ export class MonnifyClient {
       'validateAccount',
       ErrorCode.INVALID_ACCOUNT_NUMBER,
     );
+  }
+
+  async billers(environment: string): Promise<MonnifyBiller[]> {
+    return this.allPages<MonnifyBiller>(
+      environment,
+      '/api/v1/vas/bills-payment/billers',
+      {},
+      'billers',
+    );
+  }
+
+  async billerProducts(
+    environment: string,
+    billerCode: string,
+  ): Promise<MonnifyBillerProduct[]> {
+    return this.allPages<MonnifyBillerProduct>(
+      environment,
+      '/api/v1/vas/bills-payment/biller-products',
+      { billerCode },
+      'billerProducts',
+    );
+  }
+
+  async validateBillCustomer(
+    environment: string,
+    input: { productCode: string; customerId: string },
+  ): Promise<MonnifyBillCustomerValidation> {
+    return this.request(
+      environment,
+      'post',
+      '/api/v1/vas/bills-payment/validate-customer',
+      input,
+      'validateBillCustomer',
+      ErrorCode.SERVICE_ERROR,
+    );
+  }
+
+  async vendBill(
+    environment: string,
+    input: MonnifyVendInput,
+  ): Promise<MonnifyVendResult> {
+    return this.request(
+      environment,
+      'post',
+      '/api/v1/vas/bills-payment/vend',
+      input,
+      'vendBill',
+      ErrorCode.PAYMENT_FAILED,
+    );
+  }
+
+  async requeryBill(
+    environment: string,
+    reference: string,
+  ): Promise<MonnifyVendResult> {
+    return this.request(
+      environment,
+      'get',
+      `/api/v1/vas/bills-payment/requery?reference=${encodeURIComponent(reference)}`,
+      undefined,
+      'requeryBill',
+      ErrorCode.SERVICE_ERROR,
+    );
+  }
+
+  private async allPages<T>(
+    environment: string,
+    path: string,
+    params: Record<string, string>,
+    operation: string,
+    page = 0,
+    collected: T[] = [],
+  ): Promise<T[]> {
+    const query = new URLSearchParams({
+      ...params,
+      page: String(page),
+      size: String(BILLS_PAGE_SIZE),
+    });
+    const body = await this.request<MonnifyPage<T>>(
+      environment,
+      'get',
+      `${path}?${query.toString()}`,
+      undefined,
+      operation,
+      ErrorCode.SERVICE_ERROR,
+    );
+    const items = [...collected, ...(body?.content ?? [])];
+    const nextPage = body?.nextPage;
+
+    if (nextPage === null || nextPage === undefined || nextPage <= page) {
+      return items;
+    }
+
+    if (nextPage >= BILLS_MAX_PAGES) {
+      throw providerResponseError(
+        CollectionProvider.MONNIFY,
+        operation,
+        { message: `Exceeded ${BILLS_MAX_PAGES} pages` },
+        ErrorCode.SERVICE_ERROR,
+      );
+    }
+
+    return this.allPages(environment, path, params, operation, nextPage, items);
   }
 
   private async request<T>(
