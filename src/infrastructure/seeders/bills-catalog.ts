@@ -55,6 +55,17 @@ const allEnvironments = (
   [RequestEnvironment.LIVE]: links,
 });
 
+const withMonnifyLive = (
+  biller: CatalogBiller,
+  ...links: ProviderLink[]
+): CatalogBiller => ({
+  ...biller,
+  links: {
+    ...biller.links,
+    [BillsProvider.MONNIFY]: { [RequestEnvironment.LIVE]: links },
+  },
+});
+
 const AIRTIME_LIMITS = { minAmount: '5000', maxAmount: '5000000' };
 const ELECTRICITY_LIMITS = { minAmount: '100000', maxAmount: '50000000' };
 
@@ -115,22 +126,34 @@ export const billsCatalog: CatalogBiller[] = [
     providerCode: '9MOBILE_NIGERIA',
   }),
 
-  data(
-    'mtn-data',
-    'MTN Data',
-    { providerCode: 'MTN_NIGERIA_DATA' },
-    { providerCode: 'MTN_NIGERIA2_DATA' },
+  withMonnifyLive(
+    data(
+      'mtn-data',
+      'MTN Data',
+      { providerCode: 'MTN_NIGERIA_DATA' },
+      { providerCode: 'MTN_NIGERIA2_DATA' },
+    ),
+    { providerCode: 'MTN:DATA_BUNDLE' },
   ),
-  data(
-    'airtel-data',
-    'Airtel Data',
-    { providerCode: 'AIRTEL_VBANK_DATA' },
-    { providerCode: 'AIRTEL_NIGERIA_DATA' },
+  withMonnifyLive(
+    data(
+      'airtel-data',
+      'Airtel Data',
+      { providerCode: 'AIRTEL_VBANK_DATA' },
+      { providerCode: 'AIRTEL_NIGERIA_DATA' },
+    ),
+    { providerCode: 'AIRTEL:DATA_BUNDLE' },
   ),
-  data('glo-data', 'Glo Data', { providerCode: 'GLO_VBANK_DATA' }),
-  data('9mobile-data', '9mobile Data', {
-    providerCode: '9MOBILE_NIGERIA_DATA',
-  }),
+  withMonnifyLive(
+    data('glo-data', 'Glo Data', { providerCode: 'GLO_VBANK_DATA' }),
+    { providerCode: 'GLO:DATA_BUNDLE' },
+  ),
+  withMonnifyLive(
+    data('9mobile-data', '9mobile Data', {
+      providerCode: '9MOBILE_NIGERIA_DATA',
+    }),
+    { providerCode: '9MOBILE:DATA_BUNDLE' },
+  ),
 
   {
     code: 'dstv',
@@ -143,6 +166,9 @@ export const billsCatalog: CatalogBiller[] = [
         { providerCode: 'dstv' },
         { providerCode: 'DSTV_CORALPAY' },
       ),
+      [BillsProvider.MONNIFY]: {
+        [RequestEnvironment.LIVE]: [{ providerCode: 'biller-dstv:CABLE_TV' }],
+      },
     },
   },
   {
@@ -153,6 +179,11 @@ export const billsCatalog: CatalogBiller[] = [
     requiresPhoneNumber: true,
     links: {
       [BillsProvider.VFD]: allEnvironments({ providerCode: 'dstvshowmax' }),
+      [BillsProvider.MONNIFY]: {
+        [RequestEnvironment.LIVE]: [
+          { providerCode: 'biller-showmax:CABLE_TV' },
+        ],
+      },
     },
   },
 
@@ -164,6 +195,9 @@ export const billsCatalog: CatalogBiller[] = [
     requiresValidation: true,
     links: {
       [BillsProvider.VFD]: allEnvironments({ providerCode: 'JAMB_CORALPAY' }),
+      [BillsProvider.MONNIFY]: {
+        [RequestEnvironment.LIVE]: [{ providerCode: 'biller-jamb:EDUCATION' }],
+      },
     },
   },
 

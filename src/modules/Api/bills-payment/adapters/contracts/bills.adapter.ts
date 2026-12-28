@@ -15,6 +15,8 @@ import {
 export interface BillsAdapter {
   readonly provider: BillsProvider;
 
+  readonly itemCategories?: ReadonlySet<string>;
+
   generateReference(): string;
 
   listBillers(environment: string): Promise<ProviderBiller[]>;

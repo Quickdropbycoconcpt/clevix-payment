@@ -544,14 +544,21 @@ export class BillersService implements OnApplicationBootstrap {
   ): Promise<BillerItemSyncResult> {
     const provider = providerValue.trim().toLowerCase();
     const adapter = this.billsAdapterFactory.getBillsAdapter(provider);
-    const billers = await this.providerBillerRepo.find({
-      where: {
-        provider,
-        environment,
-        providerItemCode: IsNull(),
-        isActive: true,
-      },
-    });
+    const billers = (
+      await this.providerBillerRepo.find({
+        where: {
+          provider,
+          environment,
+          providerItemCode: IsNull(),
+          isActive: true,
+        },
+      })
+    ).filter(
+      (biller) =>
+        !adapter.itemCategories ||
+        (biller.providerCategory !== null &&
+          adapter.itemCategories.has(biller.providerCategory)),
+    );
     const itemsByBiller = new Map<string, ProviderBillItem[]>();
     const queue = [...billers];
     let failed = 0;

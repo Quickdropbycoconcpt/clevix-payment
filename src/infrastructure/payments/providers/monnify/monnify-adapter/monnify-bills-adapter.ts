@@ -30,6 +30,13 @@ import {
 @Injectable()
 export class MonnifyBillsProvider implements BillsAdapter {
   readonly provider = BillsProvider.MONNIFY;
+  readonly itemCategories = new Set([
+    'AIRTIME',
+    'DATA_BUNDLE',
+    'CABLE_TV',
+    'ELECTRICITY',
+    'EDUCATION',
+  ]);
   private readonly logger = new Logger(MonnifyBillsProvider.name);
   private readonly REFERENCE_PREFIX = 'Clevix-';
   private readonly CODE_SEPARATOR = ':';
@@ -68,7 +75,8 @@ export class MonnifyBillsProvider implements BillsAdapter {
       .filter(
         (product) =>
           product.code &&
-          product.categories?.some((item) => item.code === category),
+          product.categories?.some((item) => item.code === category) &&
+          product.biller?.some((item) => item.code === billerCode),
       )
       .map((product) => this.toProviderBillItem(product));
   }

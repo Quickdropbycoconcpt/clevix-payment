@@ -328,7 +328,7 @@ export class MonnifyClient {
     return this.allPages<MonnifyBillerProduct>(
       environment,
       '/api/v1/vas/bills-payment/biller-products',
-      { billerCode },
+      { biller_code: billerCode },
       'billerProducts',
     );
   }
