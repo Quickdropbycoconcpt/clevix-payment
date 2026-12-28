@@ -17,8 +17,9 @@ export type MonnifyBiller = MonnifyCodeName & {
 };
 
 export type MonnifyBillerProduct = MonnifyCodeName & {
+  category?: MonnifyCodeName | null;
   categories?: MonnifyCodeName[];
-  biller?: MonnifyCodeName[];
+  biller?: MonnifyCodeName | MonnifyCodeName[] | null;
   minAmount: number | null;
   maxAmount: number | null;
   price: number | null;

@@ -75,8 +75,8 @@ export class MonnifyBillsProvider implements BillsAdapter {
       .filter(
         (product) =>
           product.code &&
-          product.categories?.some((item) => item.code === category) &&
-          product.biller?.some((item) => item.code === billerCode),
+          this.productCategoryCodes(product).includes(category) &&
+          this.productBillerCodes(product).includes(billerCode),
       )
       .map((product) => this.toProviderBillItem(product));
   }
@@ -310,6 +310,22 @@ export class MonnifyBillsProvider implements BillsAdapter {
         attributes: { billerCode: biller.code, category: category.code },
         convenienceFee: null,
       }));
+  }
+
+  private productCategoryCodes(product: MonnifyBillerProduct): string[] {
+    return [product.category, ...(product.categories ?? [])]
+      .map((item) => item?.code)
+      .filter((code): code is string => Boolean(code));
+  }
+
+  private productBillerCodes(product: MonnifyBillerProduct): string[] {
+    const billers = Array.isArray(product.biller)
+      ? product.biller
+      : [product.biller];
+
+    return billers
+      .map((item) => item?.code)
+      .filter((code): code is string => Boolean(code));
   }
 
   private toProviderBillItem(product: MonnifyBillerProduct): ProviderBillItem {

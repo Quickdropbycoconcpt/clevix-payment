@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { RedisConfig } from 'src/infrastructure/redis/redis.config';
@@ -53,7 +53,6 @@ const CARD_SESSION_TTL_SECONDS = 15 * 60;
 
 @Injectable()
 export class MonnifyClient {
-  private readonly logger = new Logger(MonnifyClient.name);
   private readonly AUTH_CACHE_KEY = 'monnify_access_token';
   private readonly CARD_SESSION_KEY = 'monnify_card_session';
   private readonly redis = new RedisConfig();
@@ -397,12 +396,6 @@ export class MonnifyClient {
       operation,
       ErrorCode.SERVICE_ERROR,
     );
-    if (operation === 'billerProducts') {
-      this.logger.log(
-        `Monnify biller-products query=${query.toString()} response=${JSON.stringify(body)}`,
-      );
-    }
-
     const items = [...collected, ...(body?.content ?? [])];
     const nextPage = body?.nextPage;
 
