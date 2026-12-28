@@ -66,6 +66,14 @@ const withMonnifyLive = (
   },
 });
 
+const monnifyLiveOnly = (
+  biller: CatalogBiller,
+  ...links: ProviderLink[]
+): CatalogBiller => ({
+  ...biller,
+  links: { [BillsProvider.MONNIFY]: { [RequestEnvironment.LIVE]: links } },
+});
+
 const AIRTIME_LIMITS = { minAmount: '5000', maxAmount: '5000000' };
 const ELECTRICITY_LIMITS = { minAmount: '100000', maxAmount: '50000000' };
 
@@ -107,24 +115,36 @@ const electricity = (
 });
 
 export const billsCatalog: CatalogBiller[] = [
-  airtime(
-    'mtn-airtime',
-    'MTN Airtime',
-    { providerCode: 'MTN_NIGERIA2' },
-    { providerCode: 'CS_MTN' },
+  withMonnifyLive(
+    airtime(
+      'mtn-airtime',
+      'MTN Airtime',
+      { providerCode: 'MTN_NIGERIA2' },
+      { providerCode: 'CS_MTN' },
+    ),
+    { providerCode: 'MTN:AIRTIME', itemCode: '13' },
   ),
-  airtime('airtel-airtime', 'Airtel Airtime', {
-    providerCode: 'AIRTEL_NIGERIA',
-  }),
-  airtime(
-    'glo-airtime',
-    'Glo Airtime',
-    { providerCode: 'glong' },
-    { providerCode: 'GLO_VBANK' },
+  withMonnifyLive(
+    airtime('airtel-airtime', 'Airtel Airtime', {
+      providerCode: 'AIRTEL_NIGERIA',
+    }),
+    { providerCode: 'AIRTEL:AIRTIME', itemCode: '11' },
   ),
-  airtime('9mobile-airtime', '9mobile Airtime', {
-    providerCode: '9MOBILE_NIGERIA',
-  }),
+  withMonnifyLive(
+    airtime(
+      'glo-airtime',
+      'Glo Airtime',
+      { providerCode: 'glong' },
+      { providerCode: 'GLO_VBANK' },
+    ),
+    { providerCode: 'GLO:AIRTIME', itemCode: '12' },
+  ),
+  withMonnifyLive(
+    airtime('9mobile-airtime', '9mobile Airtime', {
+      providerCode: '9MOBILE_NIGERIA',
+    }),
+    { providerCode: '9MOBILE:AIRTIME', itemCode: '14' },
+  ),
 
   withMonnifyLive(
     data(
@@ -201,104 +221,245 @@ export const billsCatalog: CatalogBiller[] = [
     },
   },
 
-  electricity(
-    'ikedc-prepaid',
-    'Ikeja Electric Prepaid',
-    { providerCode: 'IKEDC', itemCode: 'IKEDC_PREPAID' },
+  withMonnifyLive(
+    electricity(
+      'ikedc-prepaid',
+      'Ikeja Electric Prepaid',
+      { providerCode: 'IKEDC', itemCode: 'IKEDC_PREPAID' },
+      {
+        providerCode: 'OFFLINE_PREPAID_IKEDC',
+        itemCode: 'OFFLINE_PREPAID_IKEDC',
+      },
+    ),
     {
-      providerCode: 'OFFLINE_PREPAID_IKEDC',
-      itemCode: 'OFFLINE_PREPAID_IKEDC',
+      providerCode: 'biller-ikedc-pre:ELECTRICITY',
+      itemCode: 'product-ikedc-pre',
     },
   ),
-  electricity(
-    'ikedc-postpaid',
-    'Ikeja Electric Postpaid',
-    { providerCode: 'IKEDC', itemCode: 'IKEDC_POSTPAID' },
+  withMonnifyLive(
+    electricity(
+      'ikedc-postpaid',
+      'Ikeja Electric Postpaid',
+      { providerCode: 'IKEDC', itemCode: 'IKEDC_POSTPAID' },
+      {
+        providerCode: 'OFFLINE_POSTPAID_IKEDC',
+        itemCode: 'OFFLINE_POSTPAID_IKEDC',
+      },
+    ),
     {
-      providerCode: 'OFFLINE_POSTPAID_IKEDC',
-      itemCode: 'OFFLINE_POSTPAID_IKEDC',
+      providerCode: 'biller-ikedc-post:ELECTRICITY',
+      itemCode: 'product-ikedc-post',
     },
   ),
-  electricity('ekedc-prepaid', 'Eko Electricity Prepaid', {
-    providerCode: 'EKEDC',
-    itemCode: 'EKEDC_PREPAID',
-  }),
-  electricity('ekedc-postpaid', 'Eko Electricity Postpaid', {
-    providerCode: 'EKEDC',
-    itemCode: 'EKEDC_POSTPAID',
-  }),
-  electricity('aedc-prepaid', 'Abuja Electricity Prepaid', {
-    providerCode: 'AEDC',
-    itemCode: 'AEDC_PREPAID',
-  }),
-  electricity('aedc-postpaid', 'Abuja Electricity Postpaid', {
-    providerCode: 'AEDC',
-    itemCode: 'AEDC_POSTPAID',
-  }),
-  electricity(
-    'kaedco-prepaid',
-    'Kaduna Electric Prepaid',
-    { providerCode: 'KAEDCO', itemCode: 'KAEDCO_PREPAID' },
-    { providerCode: 'AEDC', itemCode: 'KAEDCO_PREPAID' },
+  withMonnifyLive(
+    electricity('ekedc-prepaid', 'Eko Electricity Prepaid', {
+      providerCode: 'EKEDC',
+      itemCode: 'EKEDC_PREPAID',
+    }),
+    {
+      providerCode: 'biller-ekedc-pre:ELECTRICITY',
+      itemCode: 'product-ekedc-pre',
+    },
   ),
-  electricity(
-    'kaedco-postpaid',
-    'Kaduna Electric Postpaid',
-    { providerCode: 'KAEDCO', itemCode: 'KAEDCO_POSTPAID' },
-    { providerCode: 'AEDC', itemCode: 'KAEDCO_POSTPAID' },
+  withMonnifyLive(
+    electricity('ekedc-postpaid', 'Eko Electricity Postpaid', {
+      providerCode: 'EKEDC',
+      itemCode: 'EKEDC_POSTPAID',
+    }),
+    {
+      providerCode: 'biller-ekedc-post:ELECTRICITY',
+      itemCode: 'product-ekedc-post',
+    },
   ),
-  electricity(
-    'ibedc-prepaid',
-    'Ibadan Electricity Prepaid',
-    { providerCode: 'IBEDC', itemCode: 'IBEDC_PREPAID' },
-    { providerCode: 'BEDC', itemCode: 'IBEDC_PREPAID' },
+  withMonnifyLive(
+    electricity('aedc-prepaid', 'Abuja Electricity Prepaid', {
+      providerCode: 'AEDC',
+      itemCode: 'AEDC_PREPAID',
+    }),
+    {
+      providerCode: 'biller-aedc-pre:ELECTRICITY',
+      itemCode: 'product-aedc-pre',
+    },
   ),
-  electricity(
-    'ibedc-postpaid',
-    'Ibadan Electricity Postpaid',
-    { providerCode: 'IBEDC', itemCode: 'IBEDC_POSTPAID' },
-    { providerCode: 'BEDC', itemCode: 'IBEDC_POSTPAID' },
+  withMonnifyLive(
+    electricity('aedc-postpaid', 'Abuja Electricity Postpaid', {
+      providerCode: 'AEDC',
+      itemCode: 'AEDC_POSTPAID',
+    }),
+    {
+      providerCode: 'biller-aedc-post:ELECTRICITY',
+      itemCode: 'product-aedc-post',
+    },
   ),
-  electricity('eedc-prepaid', 'Enugu Electricity Prepaid', {
-    providerCode: 'EEDC',
-    itemCode: 'ENUGU_PREPAID',
-  }),
-  electricity('eedc-postpaid', 'Enugu Electricity Postpaid', {
-    providerCode: 'EEDC',
-    itemCode: 'ENUGU_POSTPAID',
-  }),
-  electricity('bedc-prepaid', 'Benin Electricity Prepaid', {
-    providerCode: 'BEDC',
-    itemCode: 'BEDC_PREPAID',
-  }),
-  electricity('bedc-postpaid', 'Benin Electricity Postpaid', {
-    providerCode: 'BEDC',
-    itemCode: 'BEDC_POSTPAID',
-  }),
-  electricity('jedc-prepaid', 'Jos Electricity Prepaid', {
-    providerCode: 'JEDC',
-    itemCode: 'JEDC_PREPAID',
-  }),
-  electricity('jedc-postpaid', 'Jos Electricity Postpaid', {
-    providerCode: 'JEDC',
-    itemCode: 'JEDC_POSTPAID',
-  }),
-  electricity('kedco-prepaid', 'Kano Electricity Prepaid', {
-    providerCode: 'KEDCO',
-    itemCode: 'KEDCO_PREPAID',
-  }),
+  withMonnifyLive(
+    electricity(
+      'kaedco-prepaid',
+      'Kaduna Electric Prepaid',
+      { providerCode: 'KAEDCO', itemCode: 'KAEDCO_PREPAID' },
+      { providerCode: 'AEDC', itemCode: 'KAEDCO_PREPAID' },
+    ),
+    {
+      providerCode: 'biller-knedc-pre:ELECTRICITY',
+      itemCode: 'product-knedc-pre',
+    },
+  ),
+  withMonnifyLive(
+    electricity(
+      'kaedco-postpaid',
+      'Kaduna Electric Postpaid',
+      { providerCode: 'KAEDCO', itemCode: 'KAEDCO_POSTPAID' },
+      { providerCode: 'AEDC', itemCode: 'KAEDCO_POSTPAID' },
+    ),
+    {
+      providerCode: 'biller-knedc-post:ELECTRICITY',
+      itemCode: 'product-knedc-post',
+    },
+  ),
+  withMonnifyLive(
+    electricity(
+      'ibedc-prepaid',
+      'Ibadan Electricity Prepaid',
+      { providerCode: 'IBEDC', itemCode: 'IBEDC_PREPAID' },
+      { providerCode: 'BEDC', itemCode: 'IBEDC_PREPAID' },
+    ),
+    {
+      providerCode: 'biller-ibedc-pre:ELECTRICITY',
+      itemCode: 'product-ibedc-pre',
+    },
+  ),
+  withMonnifyLive(
+    electricity(
+      'ibedc-postpaid',
+      'Ibadan Electricity Postpaid',
+      { providerCode: 'IBEDC', itemCode: 'IBEDC_POSTPAID' },
+      { providerCode: 'BEDC', itemCode: 'IBEDC_POSTPAID' },
+    ),
+    {
+      providerCode: 'biller-ibedc-post:ELECTRICITY',
+      itemCode: 'product-ibedc-post',
+    },
+  ),
+  withMonnifyLive(
+    electricity('eedc-prepaid', 'Enugu Electricity Prepaid', {
+      providerCode: 'EEDC',
+      itemCode: 'ENUGU_PREPAID',
+    }),
+    {
+      providerCode: 'biller-eedc-pre:ELECTRICITY',
+      itemCode: 'product-eedc-pre',
+    },
+  ),
+  withMonnifyLive(
+    electricity('eedc-postpaid', 'Enugu Electricity Postpaid', {
+      providerCode: 'EEDC',
+      itemCode: 'ENUGU_POSTPAID',
+    }),
+    {
+      providerCode: 'biller-eedc-post:ELECTRICITY',
+      itemCode: 'product-eedc-post',
+    },
+  ),
+  withMonnifyLive(
+    electricity('bedc-prepaid', 'Benin Electricity Prepaid', {
+      providerCode: 'BEDC',
+      itemCode: 'BEDC_PREPAID',
+    }),
+    { providerCode: 'bedc:ELECTRICITY', itemCode: 'bedc_prepaid' },
+  ),
+  withMonnifyLive(
+    electricity('bedc-postpaid', 'Benin Electricity Postpaid', {
+      providerCode: 'BEDC',
+      itemCode: 'BEDC_POSTPAID',
+    }),
+    { providerCode: 'bedc:ELECTRICITY', itemCode: 'bedc_postpaid' },
+  ),
+  withMonnifyLive(
+    electricity('jedc-prepaid', 'Jos Electricity Prepaid', {
+      providerCode: 'JEDC',
+      itemCode: 'JEDC_PREPAID',
+    }),
+    {
+      providerCode: 'biller-jedc-pre:ELECTRICITY',
+      itemCode: 'product-jedc-pre',
+    },
+  ),
+  withMonnifyLive(
+    electricity('jedc-postpaid', 'Jos Electricity Postpaid', {
+      providerCode: 'JEDC',
+      itemCode: 'JEDC_POSTPAID',
+    }),
+    {
+      providerCode: 'biller-jedc-post:ELECTRICITY',
+      itemCode: 'product-jedc-post',
+    },
+  ),
+  withMonnifyLive(
+    electricity('kedco-prepaid', 'Kano Electricity Prepaid', {
+      providerCode: 'KEDCO',
+      itemCode: 'KEDCO_PREPAID',
+    }),
+    {
+      providerCode: 'biller-kedc-pre:ELECTRICITY',
+      itemCode: 'product-kedc-pre',
+    },
+  ),
   electricity('kedco-postpaid', 'Kano Electricity Postpaid', {
     providerCode: 'KEDCO',
     itemCode: 'KEDCO_POSTPAID',
   }),
-  electricity('yedc-prepaid', 'Yola Electricity Prepaid', {
-    providerCode: 'YEDC',
-    itemCode: 'YEDC_PREPAID',
+  withMonnifyLive(
+    electricity('yedc-prepaid', 'Yola Electricity Prepaid', {
+      providerCode: 'YEDC',
+      itemCode: 'YEDC_PREPAID',
+    }),
+    {
+      providerCode: 'biller-yola-pre:ELECTRICITY',
+      itemCode: 'product-yola-pre',
+    },
+  ),
+  withMonnifyLive(
+    electricity('yedc-postpaid', 'Yola Electricity Postpaid', {
+      providerCode: 'YEDC',
+      itemCode: 'YEDC_POSTPAID',
+    }),
+    {
+      providerCode: 'biller-yola-post:ELECTRICITY',
+      itemCode: 'product-yola-post',
+    },
+  ),
+  monnifyLiveOnly(
+    electricity('phed-prepaid', 'Port Harcourt Electricity Prepaid'),
+    {
+      providerCode: 'biller-phedc-pre:ELECTRICITY',
+      itemCode: 'product-phedc-pre',
+    },
+  ),
+  monnifyLiveOnly(
+    electricity('phed-postpaid', 'Port Harcourt Electricity Postpaid'),
+    {
+      providerCode: 'biller-phedc-post:ELECTRICITY',
+      itemCode: 'product-phedc-post',
+    },
+  ),
+  monnifyLiveOnly(electricity('aba-prepaid', 'Aba Electricity Prepaid'), {
+    providerCode: 'biller-aba-pre:ELECTRICITY',
+    itemCode: 'prd-aba-pre',
   }),
-  electricity('yedc-postpaid', 'Yola Electricity Postpaid', {
-    providerCode: 'YEDC',
-    itemCode: 'YEDC_POSTPAID',
+  monnifyLiveOnly(electricity('aba-postpaid', 'Aba Electricity Postpaid'), {
+    providerCode: 'biller-aba-post:ELECTRICITY',
+    itemCode: 'prd-aba-post',
   }),
+  monnifyLiveOnly(
+    {
+      code: 'startimes',
+      name: 'StarTimes',
+      category: BillCategory.CABLE_TV,
+      hasPlans: true,
+      requiresValidation: true,
+      links: {},
+    },
+    { providerCode: 'biller-startimes:CABLE_TV' },
+  ),
 ];
 
 const commission = (rate: number, capNaira = 0): ProviderCost => ({
@@ -362,6 +523,7 @@ export const billsProviderCosts: Partial<
     '9mobile-data': commission(0.045),
 
     dstv: commission(0.01),
+    startimes: commission(0.01),
 
     jamb: commission(0.015),
 
@@ -375,6 +537,8 @@ export const billsProviderCosts: Partial<
     ...prepaidAndPostpaid('kedco', commission(0.013)),
     ...prepaidAndPostpaid('bedc', commission(0.018)),
     ...prepaidAndPostpaid('yedc', commission(0.011)),
+    ...prepaidAndPostpaid('phed', commission(0.008)),
+    ...prepaidAndPostpaid('aba', commission(0.015)),
   },
 };
 
@@ -390,6 +554,7 @@ export const billsMerchantPricing: Record<string, MerchantPrice> = {
 
   dstv: merchantDiscount(0.01),
   showmax: merchantDiscount(0.01),
+  startimes: merchantDiscount(0.01),
 
   jamb: merchantDiscount(0.02),
 
@@ -403,6 +568,8 @@ export const billsMerchantPricing: Record<string, MerchantPrice> = {
   ...prepaidAndPostpaid('kedco', merchantDiscount(0.006)),
   ...prepaidAndPostpaid('bedc', merchantDiscount(0.01, 800)),
   ...prepaidAndPostpaid('yedc', merchantDiscount(0.005, 800)),
+  ...prepaidAndPostpaid('phed', merchantDiscount(0.008)),
+  ...prepaidAndPostpaid('aba', merchantDiscount(0.015)),
 };
 
 export type BillsCatalogResult = {
