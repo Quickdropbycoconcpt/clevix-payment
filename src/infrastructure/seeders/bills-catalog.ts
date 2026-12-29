@@ -74,6 +74,22 @@ const monnifyLiveOnly = (
   links: { [BillsProvider.MONNIFY]: { [RequestEnvironment.LIVE]: links } },
 });
 
+const betting = (
+  code: string,
+  name: string,
+  billerCode: string,
+): CatalogBiller =>
+  monnifyLiveOnly(
+    {
+      code,
+      name,
+      category: BillCategory.BETTING,
+      requiresValidation: true,
+      links: {},
+    },
+    { providerCode: `${billerCode}:BETTING` },
+  );
+
 const AIRTIME_LIMITS = { minAmount: '5000', maxAmount: '5000000' };
 const ELECTRICITY_LIMITS = { minAmount: '100000', maxAmount: '50000000' };
 
@@ -460,7 +476,36 @@ export const billsCatalog: CatalogBiller[] = [
     },
     { providerCode: 'biller-startimes:CABLE_TV' },
   ),
+
+  betting('bet9ja', 'Bet9ja', 'BET9JA'),
+  betting('sportybet', 'SportyBet', 'biller-sporty-bet'),
+  betting('betking', 'BetKing', 'biller-bet-king'),
+  betting('1xbet', '1xBet', 'biller-1x-bet'),
+  betting('nairabet', 'NairaBet', 'biller-nairabet'),
+  betting('betway', 'BetWay', 'biller-bet-way'),
+  betting('merrybet', 'MerryBet', 'biller-merry-bet'),
+  betting('bangbet', 'BangBet', 'biller-bang-bet'),
+  betting('betland', 'BetLand', 'biller-bet-land'),
+  betting('naijabet', 'NaijaBet', 'biller-naija-bet'),
+  betting('ilotbet', 'iLOTBet', 'biller-ilotbet'),
+  betting('msport', 'MSport', 'biller-m-sport'),
+  betting('betpawa', 'BetPawa', 'biller-betpawa'),
 ];
+
+export const catalogProviderCodes = (
+  provider: string,
+  environment: string,
+): Set<string> =>
+  new Set(
+    billsCatalog
+      .flatMap(
+        (entry) =>
+          entry.links[provider as BillsProvider]?.[
+            environment as RequestEnvironment
+          ] ?? [],
+      )
+      .map((link) => link.providerCode),
+  );
 
 const commission = (rate: number, capNaira = 0): ProviderCost => ({
   useFlatFee: false,
@@ -539,6 +584,20 @@ export const billsProviderCosts: Partial<
     ...prepaidAndPostpaid('yedc', commission(0.011)),
     ...prepaidAndPostpaid('phed', commission(0.008)),
     ...prepaidAndPostpaid('aba', commission(0.015)),
+
+    bet9ja: commission(0.001),
+    sportybet: commission(0.001),
+    betking: commission(0.005),
+    '1xbet': commission(0.002),
+    nairabet: commission(0.001),
+    betway: commission(0.002),
+    merrybet: commission(0.001),
+    bangbet: commission(0.002),
+    betland: commission(0.001),
+    naijabet: commission(0.001),
+    ilotbet: commission(0.007),
+    msport: commission(0.001),
+    betpawa: commission(0.007),
   },
 };
 
@@ -570,6 +629,20 @@ export const billsMerchantPricing: Record<string, MerchantPrice> = {
   ...prepaidAndPostpaid('yedc', merchantDiscount(0.005, 800)),
   ...prepaidAndPostpaid('phed', merchantDiscount(0.008)),
   ...prepaidAndPostpaid('aba', merchantDiscount(0.015)),
+
+  bet9ja: merchantDiscount(0.001),
+  sportybet: merchantDiscount(0.001),
+  betking: merchantDiscount(0.005),
+  '1xbet': merchantDiscount(0.002),
+  nairabet: merchantDiscount(0.001),
+  betway: merchantDiscount(0.002),
+  merrybet: merchantDiscount(0.001),
+  bangbet: merchantDiscount(0.002),
+  betland: merchantDiscount(0.001),
+  naijabet: merchantDiscount(0.001),
+  ilotbet: merchantDiscount(0.007),
+  msport: merchantDiscount(0.001),
+  betpawa: merchantDiscount(0.007),
 };
 
 export type BillsCatalogResult = {

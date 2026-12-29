@@ -27,6 +27,7 @@ import { Billers } from '../entity/billers.entity';
 import { ProviderBiller, ProviderBillItem } from '../types/bills-provider';
 import {
   applyBillsCatalog,
+  catalogProviderCodes,
   describeBillsCatalogResult,
 } from 'src/infrastructure/seeders/bills-catalog';
 import { applyPlatformFees } from 'src/infrastructure/seeders/platform-fees';
@@ -544,6 +545,7 @@ export class BillersService implements OnApplicationBootstrap {
   ): Promise<BillerItemSyncResult> {
     const provider = providerValue.trim().toLowerCase();
     const adapter = this.billsAdapterFactory.getBillsAdapter(provider);
+    const linkedCodes = catalogProviderCodes(provider, environment);
     const billers = (
       await this.providerBillerRepo.find({
         where: {
@@ -556,6 +558,7 @@ export class BillersService implements OnApplicationBootstrap {
     ).filter(
       (biller) =>
         !adapter.itemCategories ||
+        linkedCodes.has(biller.providerCode) ||
         (biller.providerCategory !== null &&
           adapter.itemCategories.has(biller.providerCategory)),
     );
