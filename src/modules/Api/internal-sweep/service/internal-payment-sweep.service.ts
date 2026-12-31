@@ -49,8 +49,8 @@ const STATIC_SWEEP_PARTIAL_BALANCE_MIN_KOBO = 1_000_000n;
 const STATIC_SWEEP_PARTIAL_AMOUNT_KOBO = 900_000n;
 const MONNIFY_SWEEP_ACCOUNT_NUMBER = '8223434621';
 const MONNIFY_SWEEP_BANK_CODE = '090405';
-const VFD_TO_MONNIFY_RESERVE_KOBO = 5_000_000n;
-const VFD_TO_MONNIFY_MIN_SWEEP_KOBO = 30_000_000n;
+const VFD_TO_MONNIFY_RESERVE_KOBO = 200_000n;
+const VFD_TO_MONNIFY_MIN_BALANCE_KOBO = 10_000_000n;
 const VFD_TO_MONNIFY_LOCK_KEY = 'lock:sweeps:vfd-to-monnify';
 const VFD_TO_MONNIFY_LOCK_TTL_MS = 5 * 60_000;
 
@@ -167,11 +167,13 @@ export class InternalPaymentSweepService {
       return null;
     }
 
-    const amount = BigInt(balance) - VFD_TO_MONNIFY_RESERVE_KOBO;
+    const available = BigInt(balance);
 
-    if (amount < VFD_TO_MONNIFY_MIN_SWEEP_KOBO) {
+    if (available < VFD_TO_MONNIFY_MIN_BALANCE_KOBO) {
       return null;
     }
+
+    const amount = available - VFD_TO_MONNIFY_RESERVE_KOBO;
 
     return this.executeSweep({
       provider,
